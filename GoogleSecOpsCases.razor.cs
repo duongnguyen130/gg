@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using WebApp.Data.GoogleSecOpsCases;
+using Telemetry = WebApp.Data.GoogleSecOpsCases.GoogleSecOpsCasesTelemetry;
 
 namespace WebApp.Components.Pages.GoogleSecOpsCases;
 
@@ -35,7 +37,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             return;
         }
 
-        await LoadAsync();
+        await LoadAsync(Telemetry.Triggers.Initial);
         _ = RunRefreshLoopAsync();
     }
 
@@ -46,7 +48,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         {
             while (await _timer.WaitForNextTickAsync(_cts.Token))
             {
-                await LoadAsync();
+                await LoadAsync(Telemetry.Triggers.AutoRefresh);
             }
         }
         catch (OperationCanceledException)
@@ -54,15 +56,19 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         }
     }
 
-    private Task RefreshNowAsync() => LoadAsync();
+    private Task RefreshNowAsync() => LoadAsync(Telemetry.Triggers.ManualRefresh);
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(string trigger)
     {
         if (!await _loadGate.WaitAsync(0))
         {
+            Logger.LogDebug(Telemetry.Events.RefreshSkipped,
+                "Skipped {Trigger} load in {Area}; a load is already running",
+                trigger, Telemetry.PageArea);
             return;
         }
 
+        var stopwatch = Stopwatch.StartNew();
         try
         {
             _loading = true;
@@ -71,6 +77,10 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             _cases = await SecOpsClient.GetOpenCasesAsync(Lookback, PageSize, _cts.Token);
             _lastUpdated = DateTimeOffset.Now;
             _error = null;
+
+            Logger.LogInformation(Telemetry.Events.CasesLoaded,
+                "Loaded {CaseCount} cases from {Dependency} in {DurationMs} ms ({Trigger}, {Area})",
+                _cases.Count, Telemetry.DependencyName, stopwatch.ElapsedMilliseconds, trigger, Telemetry.PageArea);
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)
         {
@@ -79,7 +89,9 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         catch (Exception ex)
         {
             // Keep the last good results on screen
-            Logger.LogError(ex, "Failed to load Google SecOps cases");
+            Logger.LogError(Telemetry.Events.CasesLoadFailed, ex,
+                "Failed to load cases from {Dependency} after {DurationMs} ms ({Trigger}, {Area})",
+                Telemetry.DependencyName, stopwatch.ElapsedMilliseconds, trigger, Telemetry.PageArea);
             _error = ex.Message;
         }
         finally
