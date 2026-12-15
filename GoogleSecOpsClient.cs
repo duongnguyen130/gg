@@ -119,7 +119,7 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
         return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed) ? parsed : null;
     }
 
-    internal static string NormalizePriority(string? raw) => raw?.Trim().ToUpperInvariant().Replace("PRIORITY_", "") switch
+    internal static string NormalizePriority(string? raw) => raw?.Trim().ToUpperInvariant().Replace("PRIORITY_", "", StringComparison.Ordinal) switch
     {
         null or "" or "UNSPECIFIED" => "Unknown",
         "-1" or "INFO" or "INFORMATIVE" => "Informative",

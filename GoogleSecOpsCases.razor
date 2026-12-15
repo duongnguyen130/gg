@@ -39,7 +39,7 @@
                     <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => PriorityRank(c.Priority)">Priority</MudTableSortLabel></MudTh>
                 </HeaderContent>
                 <RowTemplate>
-                    <MudTd DataLabel="Created" Class="col-time">@(context.CreatedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "-")</MudTd>
+                    <MudTd DataLabel="Created" Class="col-time">@FormatCreated(context.CreatedAt)</MudTd>
                     <MudTd DataLabel="Case ID" Class="col-id">
                         <MudLink Href="@CaseUrl(context.Id)" Target="_blank">@context.Id</MudLink>
                     </MudTd>

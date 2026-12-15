@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
@@ -114,7 +115,10 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private static partial void LogCasesLoadFailed(ILogger logger, Exception exception, string dependency, long durationMs, string trigger, string area);
 
     private static string CaseUrl(string caseId) =>
-        string.Format(CaseUrlTemplate, Uri.EscapeDataString(caseId));
+        string.Format(CultureInfo.InvariantCulture, CaseUrlTemplate, Uri.EscapeDataString(caseId));
+
+    private static string FormatCreated(DateTimeOffset? createdAt) =>
+        createdAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "-";
 
     private static Color PriorityColor(string priority) => priority switch
     {
