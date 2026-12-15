@@ -1,32 +1,161 @@
-using Microsoft.Extensions.Logging;
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using WebApp.Data.ApiKeys;
 
 namespace WebApp.Data.GoogleSecOpsCases;
 
-/// <summary>Telemetry names for Google SecOps Cases. Keep them stable: App Health queries and dashboards depend on them.</summary>
-public static class GoogleSecOpsCasesTelemetry
+public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? CreatedAt, string Assignee, string Priority);
+
+public interface IGoogleSecOpsClient
 {
-    /// <summary>The page (<c>/GoogleSecOpsCases</c>).</summary>
-    public const string PageArea = "GoogleSecOpsCases";
+    Task<IReadOnlyList<SecOpsCase>> GetOpenCasesAsync(TimeSpan lookback, int pageSize, CancellationToken cancellationToken = default);
+    Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default);
+    Task<T> PostAsync<T>(string path, object body, CancellationToken cancellationToken = default);
+}
 
-    /// <summary>Calls from the WebApp to the Google SecOps SOAR API.</summary>
-    public const string ApiArea = "GoogleSecOpsCases.Api";
+public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
+{
+    public const string ApiKeyName = "SecOps API Key";
+    public const string CaseSearchPath = "api/external/v1/search/CaseSearchEverything";
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Dependency name for the SOAR API.</summary>
-    public const string DependencyName = "Google SecOps SOAR";
+    private readonly HttpClient _httpClient;
+    private readonly ApiKeyRepository _apiKeyRepository;
 
-    /// <summary>What started a case load.</summary>
-    public static class Triggers
+    public GoogleSecOpsClient(HttpClient httpClient, ApiKeyRepository apiKeyRepository)
     {
-        public const string Initial = "Initial";
-        public const string AutoRefresh = "AutoRefresh";
-        public const string ManualRefresh = "ManualRefresh";
+        _httpClient = httpClient;
+        _apiKeyRepository = apiKeyRepository;
     }
 
-    /// <summary>Log event IDs for the page.</summary>
-    public static class Events
+    public async Task<IReadOnlyList<SecOpsCase>> GetOpenCasesAsync(TimeSpan lookback, int pageSize, CancellationToken cancellationToken = default)
     {
-        public static readonly EventId CasesLoaded = new(7201, "GoogleSecOpsCases.CasesLoaded");
-        public static readonly EventId CasesLoadFailed = new(7202, "GoogleSecOpsCases.CasesLoadFailed");
-        public static readonly EventId RefreshSkipped = new(7203, "GoogleSecOpsCases.RefreshSkipped");
+        var now = DateTimeOffset.UtcNow;
+        var body = new
+        {
+            timeRangeFilter = 0,
+            startTime = now.Subtract(lookback).ToString("o", CultureInfo.InvariantCulture),
+            endTime = now.ToString("o", CultureInfo.InvariantCulture),
+            isCaseClosed = false,
+            requestedPage = 0,
+            pageSize
+        };
+
+        using var document = await PostAsync<JsonDocument>(CaseSearchPath, body, cancellationToken).ConfigureAwait(false);
+        return ParseCases(document.RootElement);
+    }
+
+    public Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default) =>
+        SendAsync<T>(HttpMethod.Get, path, null, cancellationToken);
+
+    public Task<T> PostAsync<T>(string path, object body, CancellationToken cancellationToken = default) =>
+        SendAsync<T>(HttpMethod.Post, path, body, cancellationToken);
+
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    {
+        var token = await GetTokenAsync(cancellationToken).ConfigureAwait(false);
+
+        using var request = new HttpRequestMessage(method, path);
+        // SOAR legacy API authenticates with an "AppKey" header, not Authorization
+        request.Headers.Add("AppKey", token);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body, options: JsonOptions);
+        }
+
+        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException($"Google SecOps request to '{path}' returned HTTP {(int)response.StatusCode} ({response.ReasonPhrase}).", null, response.StatusCode);
+        }
+
+        await using var content = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        return await JsonSerializer.DeserializeAsync<T>(content, JsonOptions, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"Google SecOps returned an empty response for '{path}'.");
+    }
+
+    private async Task<string> GetTokenAsync(CancellationToken cancellationToken)
+    {
+        var apiKey = await _apiKeyRepository.GetByNameAsync(ApiKeyName, cancellationToken).ConfigureAwait(false);
+        var token = apiKey?.SecretKey?.Trim();
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            throw new InvalidOperationException($"The API key named '{ApiKeyName}' is missing or has no secret value.");
+        }
+        return token;
+    }
+
+    // Field names differ between the legacy and Chronicle APIs, so each value checks both spellings
+    internal static IReadOnlyList<SecOpsCase> ParseCases(JsonElement root)
+    {
+        var results = root.ValueKind == JsonValueKind.Array ? root : FindProperty(root, "results");
+        if (results is not { ValueKind: JsonValueKind.Array } array)
+        {
+            return [];
+        }
+
+        return array.EnumerateArray()
+            .Select(item => new SecOpsCase(
+                Id: ReadString(item, "id", "caseId") ?? "-",
+                Title: ReadString(item, "title", "name", "displayName") ?? "(untitled)",
+                CreatedAt: ReadCreationTime(item),
+                Assignee: ReadString(item, "assignedUser", "userAssigned", "assignee") is { Length: > 0 } user ? user : "Unassigned",
+                Priority: NormalizePriority(ReadString(item, "priority"))))
+            .OrderByDescending(c => c.CreatedAt)
+            .ToArray();
+    }
+
+    private static DateTimeOffset? ReadCreationTime(JsonElement item)
+    {
+        if (FindProperty(item, "creationTimeUnixTimeInMs") is { ValueKind: JsonValueKind.Number } ms && ms.TryGetInt64(out var unixMs))
+        {
+            return DateTimeOffset.FromUnixTimeMilliseconds(unixMs);
+        }
+
+        var text = ReadString(item, "creationTime", "createTime", "time");
+        return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed) ? parsed : null;
+    }
+
+    internal static string NormalizePriority(string? raw) => raw?.Trim().ToUpperInvariant().Replace("PRIORITY_", "") switch
+    {
+        null or "" or "UNSPECIFIED" => "Unknown",
+        "-1" or "INFO" or "INFORMATIVE" => "Informative",
+        "40" or "LOW" => "Low",
+        "60" or "MEDIUM" => "Medium",
+        "80" or "HIGH" => "High",
+        "100" or "CRITICAL" => "Critical",
+        var other => other
+    };
+
+    private static string? ReadString(JsonElement item, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (FindProperty(item, name) is { } value && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            {
+                return value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString();
+            }
+        }
+        return null;
+    }
+
+    private static JsonElement? FindProperty(JsonElement element, string name)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return property.Value;
+            }
+        }
+        return null;
     }
 }
