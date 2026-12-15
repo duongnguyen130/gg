@@ -73,6 +73,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private bool _truncated;
 
     private IReadOnlyList<HourBucket> _hourly = [];
+    private IReadOnlyList<SecOpsCase> _last24Hours = [];
     private bool _activityLoading = true;
     private string? _activityError;
 
@@ -124,10 +125,10 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         get
         {
             var slices = PriorityOrder
-                .Select(p => new PrioritySlice(p, CountByPriority(p), PriorityClass(p)))
+                .Select(p => new PrioritySlice(p, _last24Hours.Count(c => c.Priority == p), PriorityClass(p)))
                 .ToList();
 
-            var unknown = _cases.Count(c => !PriorityOrder.Contains(c.Priority));
+            var unknown = _last24Hours.Count(c => !PriorityOrder.Contains(c.Priority));
             if (unknown > 0)
             {
                 slices.Add(new PrioritySlice("Unknown", unknown, PriorityClass("Unknown")));
@@ -298,7 +299,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         await InvokeAsync(StateHasChanged);
     }
 
-    // Hourly chart always covers open + closed cases created in the last 24 hours, whichever tab is showing
+    // Both charts always cover open + closed cases created in the last 24 hours, whichever tab is showing
     private async Task LoadHourlyActivityAsync(IReadOnlyList<SecOpsCase> loaded, bool showClosed, TimeRange range, DateTimeOffset now)
     {
         var since = now.AddHours(-24);
@@ -314,6 +315,10 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
                 : await SecOpsClient.GetCasesAsync(true, since, ClosedMaxResults, _cts.Token);
 
             _hourly = HourlyCasesChart.Build(open, closed, now);
+            _last24Hours = open.Concat(closed)
+                .Where(c => c.CreatedAt >= since)
+                .DistinctBy(c => c.Id, StringComparer.Ordinal)
+                .ToArray();
             _activityError = null;
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)

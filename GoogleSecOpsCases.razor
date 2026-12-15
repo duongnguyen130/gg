@@ -180,7 +180,7 @@
 
             <div class="insights-grid">
                 <HourlyCasesChart Buckets="_hourly" Loading="_activityLoading" Error="@_activityError" />
-                <PriorityBreakdownChart Title="@(_showClosed ? "Closed cases by priority" : "Open cases by priority")"
+                <PriorityBreakdownChart Title="Cases by priority" Caption="Last 24 hours · open and closed"
                                         Slices="PrioritySlices" Selected="@_priorityFilter" OnSelect="SetPriorityFilter" />
             </div>
         </div>

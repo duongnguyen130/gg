@@ -8,6 +8,7 @@ public sealed record PrioritySlice(string Priority, int Count, string CssClass);
 public partial class PriorityBreakdownChart
 {
     [Parameter] public string Title { get; set; } = "Cases by priority";
+    [Parameter] public string? Caption { get; set; }
     [Parameter] public IReadOnlyList<PrioritySlice> Slices { get; set; } = [];
     [Parameter] public string? Selected { get; set; }
     [Parameter] public EventCallback<string?> OnSelect { get; set; }
@@ -18,7 +19,7 @@ public partial class PriorityBreakdownChart
     private int MaxCount => Slices.Count == 0 ? 0 : Slices.Max(s => s.Count);
 
     private string Subtitle => string.Create(CultureInfo.InvariantCulture,
-        $"{Total} {(Total == 1 ? "case" : "cases")} · click a bar to filter the table");
+        $"{(Caption is null ? null : Caption + " · ")}{Total} {(Total == 1 ? "case" : "cases")} · click a bar to filter the table");
 
     private string Pct(int count) =>
         (MaxCount == 0 ? 0 : count * 100.0 / MaxCount).ToString("0.##", CultureInfo.InvariantCulture);
