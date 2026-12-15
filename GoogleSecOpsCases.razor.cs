@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
 using MudBlazor;
 using WebApp.Data.GoogleSecOpsCases;
 using Telemetry = WebApp.Data.GoogleSecOpsCases.GoogleSecOpsCasesTelemetry;
@@ -62,6 +63,11 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
     [Inject] private IGoogleSecOpsClient SecOpsClient { get; set; } = default!;
     [Inject] private ILogger<GoogleSecOpsCases> Logger { get; set; } = default!;
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private const string FreshnessScriptPath = "./Components/Pages/GoogleSecOpsCases/GoogleSecOpsCases.razor.js";
+    private ElementReference _freshnessRef;
+    private IJSObjectReference? _freshnessModule;
 
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _loadGate = new(1, 1);
@@ -95,8 +101,15 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     {
         null when _error is not null => "Not loaded · Retrying every minute",
         null => "Loading…",
+        var updated when AutoRefreshPaused => $"Updated {FormatRelative(updated)} · Auto-refresh is off for ranges over 7 days",
         var updated => $"Updated {FormatRelative(updated)} · Refreshes every minute"
     };
+
+    // Read by the browser staleness check; 0 means nothing has loaded yet
+    private string LastSuccessUnixMs =>
+        (_lastUpdated?.ToUnixTimeMilliseconds() ?? 0).ToString(CultureInfo.InvariantCulture);
+
+    private bool AutoRefreshPaused => !ShouldAutoRefresh();
 
     private string EmptyText => (_cases.Count, _view) switch
     {
@@ -226,6 +239,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             return;
         }
 
+        await StartFreshnessWatchAsync();
         await LoadAsync(Telemetry.Triggers.Initial);
         _ = RunRefreshLoopAsync();
     }
@@ -606,8 +620,34 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         _ => 0
     };
 
+    // The staleness check is optional, so a script failure must never break the page
+    private async Task StartFreshnessWatchAsync()
+    {
+        try
+        {
+            _freshnessModule = await JS.InvokeAsync<IJSObjectReference>("import", _cts.Token, FreshnessScriptPath);
+            await _freshnessModule.InvokeVoidAsync("watchFreshness", _cts.Token, _freshnessRef);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
+        if (_freshnessModule is not null)
+        {
+            try
+            {
+                await _freshnessModule.InvokeVoidAsync("stopWatching", _freshnessRef);
+                await _freshnessModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The browser is already gone, so there is nothing to clean up
+            }
+        }
+
         await _cts.CancelAsync();
         _timer?.Dispose();
         _cts.Dispose();

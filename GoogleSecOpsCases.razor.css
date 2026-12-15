@@ -66,6 +66,59 @@
     animation: pulse 2s ease-in-out infinite;
 }
 
+/* Staleness check. The browser script sets data-freshness to fresh, stale (over 2 min) or expired (over 5 min) */
+.freshness {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.live-pill--stale-state,
+.reload-btn {
+    display: none;
+}
+
+.freshness[data-freshness="stale"] .live-pill--fresh,
+.freshness[data-freshness="expired"] .live-pill--fresh {
+    display: none;
+}
+
+.freshness[data-freshness="stale"] .live-pill--stale-state,
+.freshness[data-freshness="expired"] .live-pill--stale-state {
+    display: inline-flex;
+}
+
+.freshness[data-freshness="stale"] .live-pill--stale-state { --status: var(--mud-palette-warning); }
+.freshness[data-freshness="expired"] .live-pill--stale-state { --status: var(--mud-palette-error); }
+
+.live-pill--stale-state {
+    text-transform: none;
+    letter-spacing: normal;
+    border-color: var(--status);
+    background: color-mix(in srgb, var(--status) 14%, transparent);
+}
+
+.freshness[data-freshness="expired"] .reload-btn {
+    display: inline-flex;
+}
+
+.reload-btn {
+    align-items: center;
+    padding: 0.2rem 0.75rem;
+    border-radius: 999px;
+    border: 1px solid var(--mud-palette-error);
+    background: var(--mud-palette-error);
+    color: var(--mud-palette-error-text);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.reload-btn:hover {
+    filter: brightness(1.1);
+}
+
 @keyframes pulse {
     0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent); }
     50% { box-shadow: 0 0 0 5px transparent; }

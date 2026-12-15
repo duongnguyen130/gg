@@ -24,9 +24,20 @@
                         </button>
                     }
                 </div>
-                <div class="live-pill @(_error is null ? "live-pill--ok" : "live-pill--error")">
-                    <span class="live-dot"></span>
-                    <span>@(_error is null ? "Live" : "Offline")</span>
+                @* The browser script sets data-freshness on this wrapper, so the check still works if the server stops updating the page *@
+                <div class="freshness" @ref="_freshnessRef"
+                     data-last-success="@LastSuccessUnixMs" data-paused="@(AutoRefreshPaused ? "true" : "false")"
+                     data-error="@(_error is null ? "false" : "true")">
+                    <div class="live-pill live-pill--fresh @(_error is null ? "live-pill--ok" : "live-pill--error")">
+                        <span class="live-dot"></span>
+                        <span>@(_error is null ? "Live" : "Offline")</span>
+                    </div>
+                    <div class="live-pill live-pill--stale-state">
+                        <span class="live-dot"></span>
+                        <span>Last updated <span class="stale-age"></span> ago</span>
+                    </div>
+                    @* A plain onclick, not @onclick, so it works even when the server connection is gone *@
+                    <button type="button" class="reload-btn" onclick="location.reload()">Reload page</button>
                 </div>
                 <span class="cases-status">@StatusText</span>
                 <div class="toolbar-spacer"></div>
