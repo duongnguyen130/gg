@@ -1,0 +1,42 @@
+<div class="chart-card">
+    <div class="chart-head">
+        <div>
+            <div class="chart-title">@Title</div>
+            <div class="chart-sub">@Subtitle</div>
+        </div>
+        @if (Selected is not null)
+        {
+            <button type="button" class="view-toggle" @onclick="() => OnSelect.InvokeAsync(null)">Clear filter</button>
+        }
+    </div>
+
+    @if (Total == 0)
+    {
+        <div class="chart-message">No cases to break down.</div>
+    }
+    else
+    {
+        <div class="hbars" role="list">
+            @foreach (var slice in Slices)
+            {
+                var isSelected = Selected == slice.Priority;
+                <button type="button" role="listitem"
+                        class="hbar-row @(isSelected ? "hbar-row--selected" : null) @(Selected is not null && !isSelected ? "hbar-row--dimmed" : null)"
+                        title="@SliceTitle(slice)"
+                        @onclick="() => OnSelect.InvokeAsync(isSelected ? null : slice.Priority)">
+                    <span class="hbar-name">
+                        <span class="swatch @slice.CssClass"></span>
+                        @slice.Priority
+                    </span>
+                    <span class="hbar-track">
+                        @if (slice.Count > 0)
+                        {
+                            <span class="hbar @slice.CssClass" style="width: @Pct(slice.Count)%"></span>
+                        }
+                        <span class="hbar-value">@slice.Count</span>
+                    </span>
+                </button>
+            }
+        </div>
+    }
+</div>

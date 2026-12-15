@@ -19,6 +19,10 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private const string UnassignedLabel = "Unassigned";
 
     private static readonly string?[] PriorityOptions = [null, "Critical", "High", "Medium", "Low", "Informative"];
+    private static readonly string[] PriorityOrder = ["Critical", "High", "Medium", "Low", "Informative"];
+
+    // Validated categorical hues for the dark surface; red is left out so avatars never read as priority
+    private static readonly string[] AvatarColors = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef"];
 
     private static readonly RangePreset[] RangePresets =
     [
@@ -67,6 +71,10 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private string? _priorityFilter;
     private bool _truncated;
 
+    private IReadOnlyList<HourBucket> _hourly = [];
+    private bool _activityLoading = true;
+    private string? _activityError;
+
     private string _rangePreset = "24h";
     private int _customAmount = 3;
     private RangeUnit _customUnit = RangeUnit.Days;
@@ -107,6 +115,24 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             }
 
             return query;
+        }
+    }
+
+    private IReadOnlyList<PrioritySlice> PrioritySlices
+    {
+        get
+        {
+            var slices = PriorityOrder
+                .Select(p => new PrioritySlice(p, CountByPriority(p), PriorityClass(p)))
+                .ToList();
+
+            var unknown = _cases.Count(c => !PriorityOrder.Contains(c.Priority));
+            if (unknown > 0)
+            {
+                slices.Add(new PrioritySlice("Unknown", unknown, PriorityClass("Unknown")));
+            }
+
+            return slices;
         }
     }
 
@@ -245,6 +271,8 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             _error = null;
             _hasLoaded = true;
 
+            await LoadHourlyActivityAsync(cases, showClosed, range, now);
+
             var caseCount = _cases.Count;
             var durationMs = stopwatch.ElapsedMilliseconds;
             LogCasesLoaded(Logger, caseCount, Telemetry.DependencyName, durationMs, trigger, Telemetry.PageArea);
@@ -267,6 +295,40 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         }
 
         await InvokeAsync(StateHasChanged);
+    }
+
+    // Hourly chart always covers open + closed cases created in the last 24 hours, whichever tab is showing
+    private async Task LoadHourlyActivityAsync(IReadOnlyList<SecOpsCase> loaded, bool showClosed, TimeRange range, DateTimeOffset now)
+    {
+        var since = now.AddHours(-24);
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            IEnumerable<SecOpsCase> open = showClosed
+                ? await SecOpsClient.GetCasesAsync(false, since, ClosedMaxResults, _cts.Token)
+                : loaded;
+
+            IEnumerable<SecOpsCase> closed = showClosed && range == new TimeRange(24, RangeUnit.Hours)
+                ? loaded
+                : await SecOpsClient.GetCasesAsync(true, since, ClosedMaxResults, _cts.Token);
+
+            _hourly = HourlyCasesChart.Build(open, closed, now);
+            _activityError = null;
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            var durationMs = stopwatch.ElapsedMilliseconds;
+            LogCasesLoadFailed(Logger, ex, Telemetry.DependencyName, durationMs, Telemetry.Triggers.HourlyActivity, Telemetry.PageArea);
+            _activityError = ex.Message;
+        }
+        finally
+        {
+            _activityLoading = false;
+        }
     }
 
     // Cases that appear after the first load get a NEW badge until the next refresh
@@ -349,6 +411,23 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
     private static string FormatAlertCount(int? alertCount) =>
         alertCount?.ToString(CultureInfo.InvariantCulture) ?? "-";
+
+    // Same name always gets the same color, like Google's account avatars. FNV-1a because string.GetHashCode changes per process
+    private static string AvatarStyle(string assignee)
+    {
+        if (IsUnassigned(assignee))
+        {
+            return string.Empty;
+        }
+
+        var hash = 2166136261u;
+        foreach (var ch in assignee.Trim().ToUpperInvariant())
+        {
+            hash = (hash ^ ch) * 16777619u;
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"background-color: {AvatarColors[hash % (uint)AvatarColors.Length]};");
+    }
 
     private static string UnitLabel(RangeUnit unit, bool plural) => (unit, plural) switch
     {

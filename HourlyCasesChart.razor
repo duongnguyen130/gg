@@ -1,0 +1,88 @@
+<div class="chart-card">
+    <div class="chart-head">
+        <div>
+            <div class="chart-title">Cases created per hour</div>
+            <div class="chart-sub">@Subtitle</div>
+        </div>
+        <button type="button" class="view-toggle" @onclick="ToggleView" disabled="@(Buckets.Count == 0)">
+            @(_showTable ? "Show chart" : "Show table")
+        </button>
+    </div>
+
+    @if (Error is not null)
+    {
+        <div class="chart-message chart-message--error">Couldn't load hourly activity: @Error</div>
+    }
+    else if (Buckets.Count == 0)
+    {
+        <div class="chart-message">@(Loading ? "Loading activity…" : "No activity data yet.")</div>
+    }
+    else if (_showTable)
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Hour</th><th>Total</th><th>Open</th><th>Closed</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var bucket in Buckets.Reverse())
+                    {
+                        <tr>
+                            <td>@HourRange(bucket)</td>
+                            <td>@bucket.Total</td>
+                            <td>@bucket.Open</td>
+                            <td>@bucket.Closed</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="plot" role="img" aria-label="@AriaSummary">
+            <div class="y-axis">
+                @foreach (var tick in Ticks)
+                {
+                    <span class="y-tick" style="bottom: @Pct(tick, AxisMax)%">@tick</span>
+                }
+            </div>
+            <div class="plot-body">
+                <div class="plot-area">
+                    @foreach (var tick in Ticks)
+                    {
+                        <div class="gridline" style="bottom: @Pct(tick, AxisMax)%"></div>
+                    }
+                    <div class="columns">
+                        @for (var i = 0; i < Buckets.Count; i++)
+                        {
+                            var bucket = Buckets[i];
+                            var isPeak = bucket.Total > 0 && bucket.Total == Peak && i == PeakIndex;
+                            <div class="slot @TipEdgeClass(i)" tabindex="0" aria-label="@BucketAria(bucket)">
+                                @if (bucket.Total > 0)
+                                {
+                                    <div class="bar" style="height: @Pct(bucket.Total, AxisMax)%"></div>
+                                }
+                                @if (isPeak)
+                                {
+                                    <span class="cap-label" style="bottom: @Pct(bucket.Total, AxisMax)%">@bucket.Total</span>
+                                }
+                                <div class="tip">
+                                    <div class="tip-title">@HourRange(bucket)</div>
+                                    <div class="tip-value">@bucket.Total @(bucket.Total == 1 ? "case" : "cases")</div>
+                                    <div class="tip-detail">@bucket.Open open · @bucket.Closed closed</div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+                <div class="x-axis">
+                    @for (var i = 0; i < Buckets.Count; i++)
+                    {
+                        <span class="x-tick">@(i % 4 == 3 || i == Buckets.Count - 1 ? HourLabel(Buckets[i]) : null)</span>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
