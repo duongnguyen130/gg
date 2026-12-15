@@ -27,9 +27,12 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private string? _error;
     private DateTimeOffset? _lastUpdated;
 
-    private string StatusText => _lastUpdated is null
-        ? "Loading…"
-        : $"{_cases.Count} open cases · Updated {_lastUpdated.Value.ToLocalTime():HH:mm:ss} · Refreshes every minute";
+    private string StatusText => _lastUpdated switch
+    {
+        null when _error is not null => "Not loaded · Retrying every minute",
+        null => "Loading…",
+        var updated => $"{_cases.Count} open cases · Updated {updated.Value.ToLocalTime():HH:mm:ss} · Refreshes every minute"
+    };
 
     // Started after first render so prerendering doesn't call the API twice
     protected override async Task OnAfterRenderAsync(bool firstRender)
