@@ -10,7 +10,7 @@ public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? Created
 
 public interface IGoogleSecOpsClient
 {
-    Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, TimeSpan lookback, int pageSize, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, DateTimeOffset createdAfter, int maxResults, CancellationToken cancellationToken = default);
     Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default);
     Task<T> PostAsync<T>(string path, object body, CancellationToken cancellationToken = default);
 }
@@ -19,6 +19,7 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
 {
     public const string ApiKeyName = "SecOps API Key";
     public const string CaseSearchPath = "api/external/v1/search/CaseSearchEverything";
+    private const int SearchPageSize = 100;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly HttpClient _httpClient;
@@ -30,21 +31,39 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
         _apiKeyRepository = apiKeyRepository;
     }
 
-    public async Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, TimeSpan lookback, int pageSize, CancellationToken cancellationToken = default)
+    // Pages through results until a short page, a page with nothing new, or maxResults
+    public async Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, DateTimeOffset createdAfter, int maxResults, CancellationToken cancellationToken = default)
     {
-        var now = DateTimeOffset.UtcNow;
-        var body = new
-        {
-            timeRangeFilter = 0,
-            startTime = now.Subtract(lookback).ToString("o", CultureInfo.InvariantCulture),
-            endTime = now.ToString("o", CultureInfo.InvariantCulture),
-            isCaseClosed = closed,
-            requestedPage = 0,
-            pageSize
-        };
+        var endTime = DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+        var startTime = createdAfter.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+        var results = new Dictionary<string, SecOpsCase>(StringComparer.Ordinal);
 
-        using var document = await PostAsync<JsonDocument>(CaseSearchPath, body, cancellationToken).ConfigureAwait(false);
-        return ParseCases(document.RootElement);
+        for (var page = 0; results.Count < maxResults; page++)
+        {
+            var body = new
+            {
+                timeRangeFilter = 0,
+                startTime,
+                endTime,
+                isCaseClosed = closed,
+                requestedPage = page,
+                pageSize = SearchPageSize
+            };
+
+            using var document = await PostAsync<JsonDocument>(CaseSearchPath, body, cancellationToken).ConfigureAwait(false);
+            var pageCases = ParseCases(document.RootElement);
+
+            var added = pageCases.Count(c => results.TryAdd(c.Id, c));
+            if (pageCases.Count < SearchPageSize || added == 0)
+            {
+                break;
+            }
+        }
+
+        return results.Values
+            .OrderByDescending(c => c.CreatedAt)
+            .Take(maxResults)
+            .ToArray();
     }
 
     public Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default) =>

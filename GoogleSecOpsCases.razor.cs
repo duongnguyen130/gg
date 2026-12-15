@@ -10,13 +10,42 @@ namespace WebApp.Components.Pages.GoogleSecOpsCases;
 public partial class GoogleSecOpsCases : IAsyncDisposable
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan Lookback = TimeSpan.FromDays(30);
-    private const int OpenPageSize = 100;
-    private const int ClosedPageSize = 200;
+    private static readonly TimeSpan OpenLookback = TimeSpan.FromDays(30);
+    private static readonly TimeSpan ClosedAutoRefreshLimit = TimeSpan.FromDays(7);
+    private const int OpenMaxResults = 500;
+    private const int ClosedMaxResults = 1000;
+    private const string CustomPresetKey = "custom";
     private const string CaseUrlTemplate = "https://caftb-secops.backstory.chronicle.security/cases/{0}/overview";
     private const string UnassignedLabel = "Unassigned";
 
     private static readonly string?[] PriorityOptions = [null, "Critical", "High", "Medium", "Low", "Informative"];
+
+    private static readonly RangePreset[] RangePresets =
+    [
+        new("12h", "Last 12 hours", new TimeRange(12, RangeUnit.Hours)),
+        new("24h", "Last 24 hours", new TimeRange(24, RangeUnit.Hours)),
+        new("7d", "Last 7 days", new TimeRange(7, RangeUnit.Days)),
+        new("1mo", "Last 1 month", new TimeRange(1, RangeUnit.Months)),
+        new(CustomPresetKey, "Custom…", null)
+    ];
+
+    private enum RangeUnit { Hours, Days, Weeks, Months, Years }
+
+    private readonly record struct TimeRange(int Amount, RangeUnit Unit)
+    {
+        public DateTimeOffset StartFrom(DateTimeOffset now) => Unit switch
+        {
+            RangeUnit.Hours => now.AddHours(-Amount),
+            RangeUnit.Days => now.AddDays(-Amount),
+            RangeUnit.Weeks => now.AddDays(-7 * Amount),
+            RangeUnit.Months => now.AddMonths(-Amount),
+            _ => now.AddYears(-Amount)
+        };
+
+        public string Label => string.Create(CultureInfo.InvariantCulture, $"the last {Amount} {UnitLabel(Unit, Amount != 1)}");
+    }
+
+    private sealed record RangePreset(string Key, string Label, TimeRange? Range);
 
     [Inject] private IGoogleSecOpsClient SecOpsClient { get; set; } = default!;
     [Inject] private ILogger<GoogleSecOpsCases> Logger { get; set; } = default!;
@@ -36,6 +65,12 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
     private string? _search;
     private string? _priorityFilter;
+    private bool _truncated;
+
+    private string _rangePreset = "24h";
+    private int _customAmount = 3;
+    private RangeUnit _customUnit = RangeUnit.Days;
+    private TimeRange _appliedRange = new(24, RangeUnit.Hours);
 
     private string StatusText => _lastUpdated switch
     {
@@ -46,7 +81,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
     private string EmptyText => (_cases.Count, _showClosed) switch
     {
-        (0, true) => "No closed cases in the last 30 days.",
+        (0, true) => $"No closed cases in {_appliedRange.Label}.",
         (0, false) => "No open cases.",
         _ => "No cases match your filters."
     };
@@ -100,7 +135,10 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         {
             while (await _timer.WaitForNextTickAsync(_cts.Token))
             {
-                await LoadAsync(Telemetry.Triggers.AutoRefresh);
+                if (ShouldAutoRefresh())
+                {
+                    await LoadAsync(Telemetry.Triggers.AutoRefresh);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -110,6 +148,45 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
     private Task RefreshNowAsync() => LoadAsync(Telemetry.Triggers.ManualRefresh);
 
+    // Long closed-case ranges are historical and expensive to page through every minute
+    private bool ShouldAutoRefresh()
+    {
+        if (!_showClosed)
+        {
+            return true;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        return now - _appliedRange.StartFrom(now) <= ClosedAutoRefreshLimit;
+    }
+
+    private async Task OnRangePresetChangedAsync(string key)
+    {
+        _rangePreset = key;
+        var preset = RangePresets.First(p => p.Key == key);
+        if (preset.Range is { } range)
+        {
+            await ApplyRangeAsync(range);
+        }
+    }
+
+    private Task ApplyCustomRangeAsync() =>
+        ApplyRangeAsync(new TimeRange(Math.Clamp(_customAmount, 1, 999), _customUnit));
+
+    private async Task ApplyRangeAsync(TimeRange range)
+    {
+        _appliedRange = range;
+        _truncated = false;
+        _cases = [];
+        _knownIds = [];
+        _newIds = [];
+        _hasLoaded = false;
+        _lastUpdated = null;
+        _error = null;
+
+        await LoadAsync(Telemetry.Triggers.RangeChanged, waitForRunningLoad: true);
+    }
+
     private async Task SwitchViewAsync(bool showClosed)
     {
         if (_showClosed == showClosed)
@@ -118,6 +195,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         }
 
         _showClosed = showClosed;
+        _truncated = false;
         _cases = [];
         _knownIds = [];
         _newIds = [];
@@ -141,20 +219,25 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         }
 
         var showClosed = _showClosed;
+        var range = _appliedRange;
         var stopwatch = Stopwatch.StartNew();
         try
         {
             _loading = true;
             await InvokeAsync(StateHasChanged);
 
-            var pageSize = showClosed ? ClosedPageSize : OpenPageSize;
-            var cases = await SecOpsClient.GetCasesAsync(showClosed, Lookback, pageSize, _cts.Token);
+            var now = DateTimeOffset.UtcNow;
+            var createdAfter = showClosed ? range.StartFrom(now) : now - OpenLookback;
+            var maxResults = showClosed ? ClosedMaxResults : OpenMaxResults;
+            var cases = await SecOpsClient.GetCasesAsync(showClosed, createdAfter, maxResults, _cts.Token);
 
-            // The user switched tabs while this request was running
-            if (showClosed != _showClosed)
+            // The user switched tabs or ranges while this request was running
+            if (showClosed != _showClosed || range != _appliedRange)
             {
                 return;
             }
+
+            _truncated = cases.Count >= maxResults;
 
             TrackNewCases(cases);
             _cases = cases;
@@ -266,6 +349,20 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
     private static string FormatAlertCount(int? alertCount) =>
         alertCount?.ToString(CultureInfo.InvariantCulture) ?? "-";
+
+    private static string UnitLabel(RangeUnit unit, bool plural) => (unit, plural) switch
+    {
+        (RangeUnit.Hours, false) => "hour",
+        (RangeUnit.Hours, true) => "hours",
+        (RangeUnit.Days, false) => "day",
+        (RangeUnit.Days, true) => "days",
+        (RangeUnit.Weeks, false) => "week",
+        (RangeUnit.Weeks, true) => "weeks",
+        (RangeUnit.Months, false) => "month",
+        (RangeUnit.Months, true) => "months",
+        (_, false) => "year",
+        _ => "years"
+    };
 
     private static bool IsUnassigned(string assignee) =>
         string.Equals(assignee, UnassignedLabel, StringComparison.OrdinalIgnoreCase);

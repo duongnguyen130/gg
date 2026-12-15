@@ -190,6 +190,57 @@
     font-variant-numeric: tabular-nums;
 }
 
+/* Closed-case time range */
+.range-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--card-border);
+    background: var(--card-bg);
+}
+
+::deep .range-icon {
+    color: var(--mud-palette-primary);
+}
+
+.range-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--mud-palette-text-secondary);
+}
+
+::deep .range-select {
+    flex: 0 0 180px;
+    margin: 0;
+}
+
+::deep .range-amount {
+    flex: 0 0 96px;
+    margin: 0;
+}
+
+::deep .range-unit {
+    flex: 0 0 130px;
+    margin: 0;
+}
+
+.range-hint {
+    margin-left: auto;
+    font-size: 0.8rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.truncated-note {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+    color: var(--mud-palette-warning);
+}
+
 /* Filters */
 .filter-bar {
     display: flex;

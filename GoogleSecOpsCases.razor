@@ -64,6 +64,40 @@
                 </div>
             </div>
 
+            @if (_showClosed)
+            {
+                <div class="range-bar">
+                    <MudIcon Icon="@Icons.Material.Outlined.DateRange" Size="Size.Small" Class="range-icon" />
+                    <span class="range-label">Time range</span>
+                    <MudSelect T="string" Value="_rangePreset" ValueChanged="OnRangePresetChangedAsync"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="range-select">
+                        @foreach (var preset in RangePresets)
+                        {
+                            <MudSelectItem T="string" Value="@preset.Key">@preset.Label</MudSelectItem>
+                        }
+                    </MudSelect>
+
+                    @if (_rangePreset == CustomPresetKey)
+                    {
+                        <span class="range-label">Last</span>
+                        <MudNumericField T="int" @bind-Value="_customAmount" Min="1" Max="999"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" Class="range-amount" />
+                        <MudSelect T="RangeUnit" @bind-Value="_customUnit"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="range-unit">
+                            @foreach (var unit in Enum.GetValues<RangeUnit>())
+                            {
+                                <MudSelectItem T="RangeUnit" Value="@unit">@UnitLabel(unit, plural: true)</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_loading" OnClick="ApplyCustomRangeAsync">
+                            Apply
+                        </MudButton>
+                    }
+
+                    <span class="range-hint">Showing @_appliedRange.Label · based on case creation time</span>
+                </div>
+            }
+
             <div class="filter-bar">
                 <MudTextField T="string" @bind-Value="_search" Immediate="true" Clearable="true"
                               Placeholder="@(_showClosed ? "Search closed cases by ID, name or assignee" : "Search by case ID, name or assignee")"
@@ -79,6 +113,14 @@
                     }
                 </div>
             </div>
+
+            @if (_truncated)
+            {
+                <div class="truncated-note">
+                    <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" />
+                    Showing the newest @_cases.Count cases. Narrow the time range to see everything.
+                </div>
+            }
 
             <div class="cases-table">
                 <MudTable T="SecOpsCase" Items="FilteredCases" Loading="_loading && !_hasLoaded" Dense="true" Hover="true"

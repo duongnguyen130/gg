@@ -19,6 +19,7 @@ public static class GoogleSecOpsCasesTelemetry
         public const string AutoRefresh = "AutoRefresh";
         public const string ManualRefresh = "ManualRefresh";
         public const string TabChanged = "TabChanged";
+        public const string RangeChanged = "RangeChanged";
     }
 
     /// <summary>Log event IDs and names. Constants so they can be used in [LoggerMessage] attributes.</summary>
