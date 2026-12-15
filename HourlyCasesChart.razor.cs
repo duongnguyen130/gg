@@ -5,7 +5,11 @@ using WebApp.Data.GoogleSecOpsCases;
 
 namespace WebApp.Components.Pages.GoogleSecOpsCases;
 
-public sealed record HourBucket(DateTimeOffset Start, int Open, int Closed)
+/// <summary>Time period shared by every chart on the page.</summary>
+public enum ChartPeriod { Last24Hours, Last7Days, Last1Month }
+
+/// <summary>One column of the cases-created chart. End is exclusive.</summary>
+public sealed record HourBucket(DateTimeOffset Start, DateTimeOffset End, int Open, int Closed)
 {
     public int Total => Open + Closed;
 }
@@ -15,9 +19,23 @@ public sealed record HourWindow(DateTimeOffset Start, DateTimeOffset End)
 {
     public bool Contains(DateTimeOffset? createdAt) => createdAt >= Start && createdAt < End;
 
-    public string Label => Start.Date == End.AddTicks(-1).Date
-        ? string.Create(CultureInfo.InvariantCulture, $"{Start:MMM d, HH:mm}–{End:HH:mm}")
-        : string.Create(CultureInfo.InvariantCulture, $"{Start:MMM d, HH:mm} – {End:MMM d, HH:mm}");
+    public string Label => FormatRange(Start, End);
+
+    // Whole days read as "Dec 12" or "Dec 12 – Dec 14"; anything else shows the times
+    internal static string FormatRange(DateTimeOffset start, DateTimeOffset end)
+    {
+        var lastDay = end.AddTicks(-1);
+        if (start.TimeOfDay == TimeSpan.Zero && end.TimeOfDay == TimeSpan.Zero)
+        {
+            return start.Date == lastDay.Date
+                ? start.ToString("MMM d", CultureInfo.InvariantCulture)
+                : string.Create(CultureInfo.InvariantCulture, $"{start:MMM d} – {lastDay:MMM d}");
+        }
+
+        return start.Date == lastDay.Date
+            ? string.Create(CultureInfo.InvariantCulture, $"{start:MMM d, HH:mm}–{end:HH:mm}")
+            : string.Create(CultureInfo.InvariantCulture, $"{start:MMM d, HH:mm} – {end:MMM d, HH:mm}");
+    }
 }
 
 public partial class HourlyCasesChart
@@ -25,6 +43,7 @@ public partial class HourlyCasesChart
     private static readonly int[] NiceStepMultipliers = [1, 2, 5, 10];
 
     [Parameter] public IReadOnlyList<HourBucket> Buckets { get; set; } = [];
+    [Parameter] public ChartPeriod Period { get; set; } = ChartPeriod.Last24Hours;
     [Parameter] public bool Loading { get; set; }
     [Parameter] public string? Error { get; set; }
     [Parameter] public HourWindow? Selected { get; set; }
@@ -40,14 +59,36 @@ public partial class HourlyCasesChart
     private int AxisMax => Math.Max(Step, (int)Math.Ceiling(Peak / (double)Step) * Step);
     private IEnumerable<int> Ticks => Enumerable.Range(0, (AxisMax / Step) + 1).Select(i => i * Step);
 
-    private static string Subtitle => "Last 24 hours";
+    private string Title => Period switch
+    {
+        ChartPeriod.Last7Days => "Cases created per 6 hours",
+        ChartPeriod.Last1Month => "Cases created per day",
+        _ => "Cases created per hour"
+    };
+
+    private string Subtitle => PeriodLabel(Period);
+
+    public static string PeriodLabel(ChartPeriod period) => period switch
+    {
+        ChartPeriod.Last7Days => "Last 7 days",
+        ChartPeriod.Last1Month => "Last 1 month",
+        _ => "Last 24 hours"
+    };
+
+    // Label every 4th to 5th column so the axis never crowds
+    private bool ShowTick(int index) =>
+        (index + 1) % Math.Max(1, (int)Math.Round(Buckets.Count / 6.0)) == 0 || index == Buckets.Count - 1;
+
+    private string TickLabel(HourBucket bucket) => Period == ChartPeriod.Last24Hours
+        ? bucket.Start.ToString("HH:mm", CultureInfo.InvariantCulture)
+        : bucket.Start.ToString("MMM d", CultureInfo.InvariantCulture);
 
     private string AriaSummary => string.Create(CultureInfo.InvariantCulture,
-        $"Column chart of cases created per hour over the last 24 hours. {Buckets.Sum(b => b.Total)} cases in total, peak of {Peak}.");
+        $"Column chart: {Title}, {Subtitle}. {Buckets.Sum(b => b.Total)} cases in total, peak of {Peak}.");
 
     private void ToggleView() => _showTable = !_showTable;
 
-    // Index range of the selected window among the current buckets; null when it has scrolled out of the 24 hours
+    // Index range of the selected window among the current buckets; null when it doesn't line up with the current columns
     private (int First, int Last)? SelectedRange
     {
         get
@@ -65,7 +106,7 @@ public partial class HourlyCasesChart
                 {
                     first = i;
                 }
-                if (Buckets[i].Start.AddHours(1) == Selected.End)
+                if (Buckets[i].End == Selected.End)
                 {
                     last = i;
                 }
@@ -130,7 +171,7 @@ public partial class HourlyCasesChart
             return;
         }
 
-        await OnSelect.InvokeAsync(new HourWindow(Buckets[first].Start, Buckets[last].Start.AddHours(1)));
+        await OnSelect.InvokeAsync(new HourWindow(Buckets[first].Start, Buckets[last].End));
     }
 
     // Releasing the mouse outside the chart still applies the range dragged so far
@@ -147,28 +188,36 @@ public partial class HourlyCasesChart
 
     private Task ClearAsync() => OnSelect.InvokeAsync(null);
 
-    // Buckets are local-time hours ending with the current hour
-    public static IReadOnlyList<HourBucket> Build(IEnumerable<SecOpsCase> openCases, IEnumerable<SecOpsCase> closedCases, DateTimeOffset now)
+    // Local-time columns ending with the current one: 24 x 1 hour, 28 x 6 hours (aligned to 00/06/12/18), or 30 x 1 day
+    public static IReadOnlyList<HourBucket> Build(IEnumerable<SecOpsCase> openCases, IEnumerable<SecOpsCase> closedCases, DateTimeOffset now, ChartPeriod period)
     {
         var local = now.ToLocalTime();
-        var currentHour = new DateTimeOffset(local.Year, local.Month, local.Day, local.Hour, 0, 0, local.Offset);
-        var firstHour = currentHour.AddHours(-23);
+        var (size, count, currentStart) = period switch
+        {
+            ChartPeriod.Last7Days => (TimeSpan.FromHours(6), 28,
+                new DateTimeOffset(local.Year, local.Month, local.Day, local.Hour - (local.Hour % 6), 0, 0, local.Offset)),
+            ChartPeriod.Last1Month => (TimeSpan.FromDays(1), 30,
+                new DateTimeOffset(local.Year, local.Month, local.Day, 0, 0, 0, local.Offset)),
+            _ => (TimeSpan.FromHours(1), 24,
+                new DateTimeOffset(local.Year, local.Month, local.Day, local.Hour, 0, 0, local.Offset))
+        };
+        var firstStart = currentStart - (size * (count - 1));
 
-        var open = new int[24];
-        var closed = new int[24];
+        var open = new int[count];
+        var closed = new int[count];
         Count(openCases, open);
         Count(closedCases, closed);
 
-        return Enumerable.Range(0, 24)
-            .Select(i => new HourBucket(firstHour.AddHours(i), open[i], closed[i]))
+        return Enumerable.Range(0, count)
+            .Select(i => new HourBucket(firstStart + (size * i), firstStart + (size * (i + 1)), open[i], closed[i]))
             .ToArray();
 
         void Count(IEnumerable<SecOpsCase> cases, int[] counts)
         {
             foreach (var created in cases.Select(c => c.CreatedAt).OfType<DateTimeOffset>())
             {
-                var index = (int)Math.Floor((created - firstHour).TotalHours);
-                if (index is >= 0 and < 24)
+                var index = (int)Math.Floor((created - firstStart) / size);
+                if (index >= 0 && index < count)
                 {
                     counts[index]++;
                 }
@@ -192,11 +241,7 @@ public partial class HourlyCasesChart
     private static string Pct(int value, int max) =>
         (max == 0 ? 0 : value * 100.0 / max).ToString("0.##", CultureInfo.InvariantCulture);
 
-    private static string HourLabel(HourBucket bucket) =>
-        bucket.Start.ToString("HH:mm", CultureInfo.InvariantCulture);
-
-    private static string HourRange(HourBucket bucket) =>
-        string.Create(CultureInfo.InvariantCulture, $"{bucket.Start:MMM d, HH:mm}–{bucket.Start.AddHours(1):HH:mm}");
+    private static string HourRange(HourBucket bucket) => HourWindow.FormatRange(bucket.Start, bucket.End);
 
     private static string BucketAria(HourBucket bucket) =>
         string.Create(CultureInfo.InvariantCulture, $"{HourRange(bucket)}: {bucket.Total} cases, {bucket.Open} open, {bucket.Closed} closed");

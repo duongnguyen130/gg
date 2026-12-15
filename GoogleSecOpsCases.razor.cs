@@ -16,6 +16,10 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private static readonly TimeSpan ClosedAutoRefreshLimit = TimeSpan.FromDays(7);
     private const int OpenMaxResults = 500;
     private const int ClosedMaxResults = 1000;
+    private const int ChartMaxResults = 2000;
+
+    // 7-day and 1-month chart data pages through a lot of cases, so it refreshes less often than the table
+    private static readonly TimeSpan LongChartRefreshInterval = TimeSpan.FromMinutes(10);
     private const string CustomPresetKey = "custom";
     private const string Last24HoursPresetKey = "24h";
     private const string CaseUrlTemplate = "https://caftb-secops.backstory.chronicle.security/cases/{0}/overview";
@@ -85,10 +89,15 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private string? _search;
     private string? _priorityFilter;
     private HourWindow? _hourFilter;
+    private string? _tagFilter;
     private bool _truncated;
 
     private IReadOnlyList<HourBucket> _hourly = [];
-    private IReadOnlyList<SecOpsCase> _last24Hours = [];
+    private IReadOnlyList<SecOpsCase> _chartCases = [];
+    private ChartPeriod _chartPeriod = ChartPeriod.Last24Hours;
+    private ChartPeriod? _chartLoadedPeriod;
+    private DateTimeOffset _chartLoadedAt;
+    private bool _chartTruncated;
     private bool _activityLoading = true;
     private string? _activityError;
 
@@ -154,13 +163,19 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
                 query = query.Where(c => window.Contains(c.CreatedAt));
             }
 
+            if (_tagFilter is { } tag)
+            {
+                query = query.Where(c => c.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase));
+            }
+
             if (!string.IsNullOrWhiteSpace(_search))
             {
                 var term = _search.Trim();
                 query = query.Where(c =>
                     c.Id.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                     c.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                    c.Assignee.Contains(term, StringComparison.OrdinalIgnoreCase));
+                    c.Assignee.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    c.Tags.Any(t => t.Contains(term, StringComparison.OrdinalIgnoreCase)));
             }
 
             return query;
@@ -172,10 +187,10 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         get
         {
             var slices = PriorityOrder
-                .Select(p => new PrioritySlice(p, _last24Hours.Count(c => c.Priority == p), PriorityClass(p)))
+                .Select(p => new PrioritySlice(p, _chartCases.Count(c => c.Priority == p), PriorityClass(p)))
                 .ToList();
 
-            var unknown = _last24Hours.Count(c => !PriorityOrder.Contains(c.Priority));
+            var unknown = _chartCases.Count(c => !PriorityOrder.Contains(c.Priority));
             if (unknown > 0)
             {
                 slices.Add(new PrioritySlice("Unknown", unknown, PriorityClass("Unknown")));
@@ -185,6 +200,16 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         }
     }
 
+    // Top 10 tags across open + closed cases in the chart period; a case counts once per tag
+    private IReadOnlyList<TagCount> TopTags => _chartCases
+        .SelectMany(c => c.Tags.Distinct(StringComparer.OrdinalIgnoreCase))
+        .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
+        .Select(g => new TagCount(g.First(), g.Count()))
+        .OrderByDescending(t => t.Count)
+        .ThenBy(t => t.Tag, StringComparer.OrdinalIgnoreCase)
+        .Take(10)
+        .ToArray();
+
     private int UnassignedCount => _cases.Count(c => IsUnassigned(c.Assignee));
 
     private int CountByPriority(string priority) => _cases.Count(c => c.Priority == priority);
@@ -192,6 +217,18 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private void SetPriorityFilter(string? priority) => _priorityFilter = priority;
 
     private void ClearHourFilter() => _hourFilter = null;
+
+    private void ClearTagFilter() => _tagFilter = null;
+
+    // Tag bars count open + closed cases, so a click opens the All tab for that tag
+    private async Task OnTagChartSelectAsync(string? tag)
+    {
+        _tagFilter = tag;
+        if (tag is not null)
+        {
+            await ShowChartCasesAsync();
+        }
+    }
 
     // Donut segments count open + closed cases, so a click opens the All tab for that priority
     private async Task OnPriorityChartSelectAsync(string? priority)
@@ -213,11 +250,43 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         }
     }
 
-    // Both charts cover the last 24 hours, so keep a longer All range the user already picked; otherwise use Last 24 hours
+    private static readonly ChartPeriod[] ChartPeriods = [ChartPeriod.Last24Hours, ChartPeriod.Last7Days, ChartPeriod.Last1Month];
+
+    private static TimeRange ChartRange(ChartPeriod period) => period switch
+    {
+        ChartPeriod.Last7Days => new TimeRange(7, RangeUnit.Days),
+        ChartPeriod.Last1Month => new TimeRange(1, RangeUnit.Months),
+        _ => Last24Hours
+    };
+
+    // Matches the table's range presets, so a chart click can select the same preset in the Time range dropdown
+    private static string ChartPresetKey(ChartPeriod period) => period switch
+    {
+        ChartPeriod.Last7Days => "7d",
+        ChartPeriod.Last1Month => "1mo",
+        _ => Last24HoursPresetKey
+    };
+
+    private string ChartPeriodTitle => _chartPeriod switch
+    {
+        ChartPeriod.Last7Days => "Last 7 Days",
+        ChartPeriod.Last1Month => "Last 1 Month",
+        _ => "Last 24 Hours"
+    };
+
+    private string ChartPeriodText => _chartPeriod switch
+    {
+        ChartPeriod.Last7Days => "last 7 days",
+        ChartPeriod.Last1Month => "last 1 month",
+        _ => "last 24 hours"
+    };
+
+    // The charts cover the chart period, so keep a longer All range the user already picked; otherwise match the chart period
     private async Task ShowChartCasesAsync()
     {
         var now = DateTimeOffset.UtcNow;
-        var coversChart = _appliedRange.StartFrom(now) <= Last24Hours.StartFrom(now);
+        var chartRange = ChartRange(_chartPeriod);
+        var coversChart = _appliedRange.StartFrom(now) <= chartRange.StartFrom(now);
         if (_view == CaseView.All && coversChart)
         {
             return;
@@ -225,10 +294,41 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
         if (!coversChart)
         {
-            _rangePreset = Last24HoursPresetKey;
+            _rangePreset = ChartPresetKey(_chartPeriod);
         }
 
-        await ChangeViewAsync(CaseView.All, coversChart ? _appliedRange : Last24Hours, Telemetry.Triggers.ChartFilter);
+        await ChangeViewAsync(CaseView.All, coversChart ? _appliedRange : chartRange, Telemetry.Triggers.ChartFilter);
+    }
+
+    private async Task OnChartPeriodChangedAsync(ChartPeriod period)
+    {
+        if (period == _chartPeriod)
+        {
+            return;
+        }
+
+        _chartPeriod = period;
+        _hourly = [];
+        _chartCases = [];
+        _activityLoading = true;
+        _activityError = null;
+
+        await _loadGate.WaitAsync(_cts.Token);
+        try
+        {
+            await InvokeAsync(StateHasChanged);
+            await LoadChartDataAsync(_hasLoaded ? _cases : null, _view, _appliedRange, DateTimeOffset.UtcNow, force: true);
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+            return;
+        }
+        finally
+        {
+            _loadGate.Release();
+        }
+
+        await InvokeAsync(StateHasChanged);
     }
 
     // Started after first render so prerendering doesn't call the API twice
@@ -305,9 +405,9 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         _error = null;
 
         // The charts already hold the last 24 hours of open + closed cases, so show those while the fresh load runs
-        if (view == CaseView.All && range == Last24Hours && _last24Hours.Count > 0)
+        if (view == CaseView.All && range == ChartRange(_chartPeriod) && _chartCases.Count > 0 && !_chartTruncated)
         {
-            _cases = _last24Hours.OrderByDescending(c => c.CreatedAt).ToArray();
+            _cases = _chartCases.OrderByDescending(c => c.CreatedAt).ToArray();
             _knownIds = _cases.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
             _hasLoaded = true;
         }
@@ -360,7 +460,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             _error = null;
             _hasLoaded = true;
 
-            await LoadHourlyActivityAsync(cases, view, range, now);
+            await LoadChartDataAsync(cases, view, range, now, force: false);
 
             var caseCount = _cases.Count;
             var durationMs = stopwatch.ElapsedMilliseconds;
@@ -407,34 +507,54 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         return (merged, openCases.Count >= ClosedMaxResults || closedCases.Count >= ClosedMaxResults);
     }
 
-    // Both charts always cover open + closed cases created in the last 24 hours, whichever tab is showing.
+    // All charts cover open + closed cases created in the chart period, whichever tab is showing.
     // When the table already holds that data, it's reused instead of calling the API again.
-    private async Task LoadHourlyActivityAsync(IReadOnlyList<SecOpsCase> loaded, CaseView view, TimeRange range, DateTimeOffset now)
+    private async Task LoadChartDataAsync(IReadOnlyList<SecOpsCase>? loaded, CaseView view, TimeRange range, DateTimeOffset now, bool force)
     {
-        var since = now.AddHours(-24);
-        var isLast24Hours = range == Last24Hours;
+        var period = _chartPeriod;
+        if (!force && period != ChartPeriod.Last24Hours && _chartLoadedPeriod == period &&
+            now - _chartLoadedAt < LongChartRefreshInterval)
+        {
+            // Still rebuild so the columns move along with the clock
+            _hourly = HourlyCasesChart.Build(_chartCases.Where(c => !c.IsClosed), _chartCases.Where(c => c.IsClosed), now, period);
+            return;
+        }
+
+        var chartRange = ChartRange(period);
+        var since = chartRange.StartFrom(now);
+        var sameRange = loaded is not null && range == chartRange && !_truncated;
+        var openCoversChart = loaded is not null && view == CaseView.Open && since >= now - OpenLookback && !_truncated;
         var stopwatch = Stopwatch.StartNew();
         try
         {
-            IEnumerable<SecOpsCase> open = (view, isLast24Hours) switch
+            IReadOnlyList<SecOpsCase> open = (view, sameRange, openCoversChart) switch
             {
-                (CaseView.Open, _) => loaded,
-                (CaseView.All, true) => loaded.Where(c => !c.IsClosed),
-                _ => await SecOpsClient.GetCasesAsync(false, since, ClosedMaxResults, _cts.Token)
+                (CaseView.Open, _, true) => loaded!,
+                (CaseView.All, true, _) => loaded!.Where(c => !c.IsClosed).ToArray(),
+                _ => await SecOpsClient.GetCasesAsync(false, since, ChartMaxResults, _cts.Token)
             };
 
-            IEnumerable<SecOpsCase> closed = (view, isLast24Hours) switch
+            IReadOnlyList<SecOpsCase> closed = (view, sameRange) switch
             {
-                (CaseView.Closed, true) => loaded,
-                (CaseView.All, true) => loaded.Where(c => c.IsClosed),
-                _ => await SecOpsClient.GetCasesAsync(true, since, ClosedMaxResults, _cts.Token)
+                (CaseView.Closed, true) => loaded!,
+                (CaseView.All, true) => loaded!.Where(c => c.IsClosed).ToArray(),
+                _ => await SecOpsClient.GetCasesAsync(true, since, ChartMaxResults, _cts.Token)
             };
 
-            _hourly = HourlyCasesChart.Build(open, closed, now);
-            _last24Hours = open.Concat(closed)
+            // The user picked another chart period while this was loading
+            if (period != _chartPeriod)
+            {
+                return;
+            }
+
+            _hourly = HourlyCasesChart.Build(open, closed, now, period);
+            _chartCases = open.Concat(closed)
                 .Where(c => c.CreatedAt >= since)
                 .DistinctBy(c => c.Id, StringComparer.Ordinal)
                 .ToArray();
+            _chartTruncated = open.Count >= ChartMaxResults || closed.Count >= ChartMaxResults;
+            _chartLoadedPeriod = period;
+            _chartLoadedAt = now;
             _activityError = null;
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)

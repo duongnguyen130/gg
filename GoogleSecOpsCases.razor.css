@@ -598,11 +598,49 @@
 }
 
 /* Charts */
-.insights-grid {
+/* Chart row header with the shared time period dropdown */
+.insights-section {
     margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.insights-head {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.insights-title {
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--mud-palette-text-secondary);
+}
+
+.insights-note {
+    font-size: 0.78rem;
+    color: var(--mud-palette-warning);
+}
+
+/* Hourly chart is widest; the donut and the tags chart share the rest */
+.insights-grid {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
     gap: 1rem;
+}
+
+/* Medium screens: hourly chart on its own row, donut and tags side by side below */
+@media (max-width: 1500px) {
+    .insights-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .insights-grid > ::deep :first-child {
+        grid-column: 1 / -1;
+    }
 }
 
 @media (max-width: 1200px) {

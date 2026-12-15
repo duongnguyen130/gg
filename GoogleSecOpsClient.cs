@@ -10,6 +10,9 @@ public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? Created
 {
     /// <summary>True when the case came back from a closed-case search.</summary>
     public bool IsClosed { get; init; }
+
+    /// <summary>Case tags, as shown in SecOps. Empty when the case has none.</summary>
+    public IReadOnlyList<string> Tags { get; init; } = [];
 }
 
 public interface IGoogleSecOpsClient
@@ -130,7 +133,10 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
                 ClosedAt: ReadTimestamp(item, "closingTimeUnixTimeInMs", "closingTime", "closeTime"),
                 Assignee: NormalizeAssignee(ReadString(item, "assignedUser", "userAssigned", "assignee")),
                 Priority: NormalizePriority(ReadString(item, "priority")),
-                AlertCount: ReadInt(item, "alertsCount", "alertCount", "numberOfAlerts")))
+                AlertCount: ReadInt(item, "alertsCount", "alertCount", "numberOfAlerts"))
+            {
+                Tags = ReadTags(item, "tags", "caseTags")
+            })
             .OrderByDescending(c => c.CreatedAt)
             .ToArray();
     }
@@ -176,6 +182,29 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
         "100" or "CRITICAL" => "Critical",
         var other => other
     };
+
+    // Tags come back either as plain strings or as objects such as { "tag": "Phishing" }, depending on the API version
+    private static string[] ReadTags(JsonElement item, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (FindProperty(item, name) is not { ValueKind: JsonValueKind.Array } array)
+            {
+                continue;
+            }
+
+            return array.EnumerateArray()
+                .Select(tag => tag.ValueKind == JsonValueKind.String
+                    ? tag.GetString()
+                    : ReadString(tag, "tag", "displayName", "name", "value"))
+                .Select(tag => tag?.Trim())
+                .Where(tag => !string.IsNullOrEmpty(tag))
+                .Select(tag => tag!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+        return [];
+    }
 
     private static int? ReadInt(JsonElement item, params string[] names)
     {

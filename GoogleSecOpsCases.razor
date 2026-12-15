@@ -129,6 +129,14 @@
                         <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
                     </button>
                 }
+                @if (_tagFilter is not null)
+                {
+                    <button type="button" class="active-filter" title="Clear the tag filter" @onclick="ClearTagFilter">
+                        <MudIcon Icon="@Icons.Material.Outlined.Sell" Size="Size.Small" />
+                        <span>Tag: @_tagFilter</span>
+                        <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
+                    </button>
+                }
             </div>
 
             @if (_truncated)
@@ -205,11 +213,32 @@
                 </MudTable>
             </div>
 
-            <div class="insights-grid">
-                <HourlyCasesChart Buckets="_hourly" Loading="_activityLoading" Error="@_activityError"
-                                  Selected="_hourFilter" OnSelect="OnHourRangeSelectAsync" />
-                <PriorityBreakdownChart Title="Last 24 Hours Cases by Priority"
-                                        Slices="PrioritySlices" Selected="@_priorityFilter" OnSelect="OnPriorityChartSelectAsync" />
+            <div class="insights-section">
+                <div class="insights-head">
+                    <span class="insights-title">Charts</span>
+                    @if (_chartTruncated)
+                    {
+                        <span class="insights-note">Showing the newest cases only; counts may be low for this period</span>
+                    }
+                    <div class="toolbar-spacer"></div>
+                    <MudIcon Icon="@Icons.Material.Outlined.DateRange" Size="Size.Small" Class="range-icon" />
+                    <MudSelect T="ChartPeriod" Value="_chartPeriod" ValueChanged="OnChartPeriodChangedAsync"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="range-select">
+                        @foreach (var period in ChartPeriods)
+                        {
+                            <MudSelectItem T="ChartPeriod" Value="@period">@HourlyCasesChart.PeriodLabel(period)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </div>
+
+                <div class="insights-grid">
+                    <HourlyCasesChart Buckets="_hourly" Period="_chartPeriod" Loading="_activityLoading" Error="@_activityError"
+                                      Selected="_hourFilter" OnSelect="OnHourRangeSelectAsync" />
+                    <PriorityBreakdownChart Title="@($"{ChartPeriodTitle} Cases by Priority")" PeriodText="@ChartPeriodText"
+                                            Slices="PrioritySlices" Selected="@_priorityFilter" OnSelect="OnPriorityChartSelectAsync" />
+                    <TopTagsChart Tags="TopTags" PeriodLabel="@HourlyCasesChart.PeriodLabel(_chartPeriod)"
+                                  Selected="@_tagFilter" OnSelect="OnTagChartSelectAsync" />
+                </div>
             </div>
         </div>
     </MudContainer>

@@ -1,7 +1,7 @@
 <div class="chart-card">
     <div class="chart-head">
         <div>
-            <div class="chart-title">Cases created per hour</div>
+            <div class="chart-title">@Title</div>
             <div class="chart-sub">@Subtitle</div>
         </div>
         <div class="head-actions">
@@ -28,7 +28,7 @@
         <div class="table-wrap">
             <table class="data-table">
                 <thead>
-                    <tr><th>Hour</th><th>Total</th><th>Open</th><th>Closed</th></tr>
+                    <tr><th>@(Period == ChartPeriod.Last24Hours ? "Hour" : "Period")</th><th>Total</th><th>Open</th><th>Closed</th></tr>
                 </thead>
                 <tbody>
                     @for (var i = Buckets.Count - 1; i >= 0; i--)
@@ -94,7 +94,7 @@
                 <div class="x-axis">
                     @for (var i = 0; i < Buckets.Count; i++)
                     {
-                        <span class="x-tick">@(i % 4 == 3 || i == Buckets.Count - 1 ? HourLabel(Buckets[i]) : null)</span>
+                        <span class="x-tick">@(ShowTick(i) ? TickLabel(Buckets[i]) : null)</span>
                     }
                 </div>
             </div>

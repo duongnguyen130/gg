@@ -14,6 +14,7 @@ public partial class PriorityBreakdownChart
     private sealed record Arc(PrioritySlice Slice, string DashArray, string DashOffset);
 
     [Parameter] public string Title { get; set; } = "Last 24 Hours Cases by Priority";
+    [Parameter] public string PeriodText { get; set; } = "last 24 hours";
     [Parameter] public IReadOnlyList<PrioritySlice> Slices { get; set; } = [];
     [Parameter] public string? Selected { get; set; }
     [Parameter] public EventCallback<string?> OnSelect { get; set; }

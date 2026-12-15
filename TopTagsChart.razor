@@ -1,0 +1,33 @@
+<div class="chart-card">
+    <div class="chart-head">
+        <div>
+            <div class="chart-title">Top 10 Case Tags</div>
+            <div class="chart-sub">@PeriodLabel</div>
+        </div>
+        @if (Selected is not null)
+        {
+            <button type="button" class="view-toggle" @onclick="() => OnSelect.InvokeAsync(null)">Clear filter</button>
+        }
+    </div>
+
+    @if (Tags.Count == 0)
+    {
+        <div class="chart-message">No tagged cases in this period.</div>
+    }
+    else
+    {
+        <div class="tag-list" role="list" aria-label="@($"Top case tags, {PeriodLabel}")">
+            @foreach (var item in Tags)
+            {
+                <button type="button" role="listitem" class="tag-row @RowState(item)"
+                        title="@RowTitle(item)" @onclick="() => Toggle(item)">
+                    <span class="tag-name">@item.Tag</span>
+                    <span class="tag-track">
+                        <span class="tag-bar" style="width: @BarWidth(item)%"></span>
+                    </span>
+                    <span class="tag-count">@item.Count</span>
+                </button>
+            }
+        </div>
+    }
+</div>

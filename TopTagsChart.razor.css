@@ -1,0 +1,119 @@
+.chart-card {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.1rem 1.25rem 1rem;
+    border-radius: 12px;
+    border: 1px solid var(--mud-palette-lines-default);
+    background: var(--mud-palette-surface);
+    min-width: 0;
+}
+
+.chart-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.chart-title {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--mud-palette-text-primary);
+}
+
+.chart-sub {
+    margin-top: 0.15rem;
+    font-size: 0.8rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.view-toggle {
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    border: 1px solid var(--mud-palette-lines-default);
+    background: transparent;
+    color: var(--mud-palette-text-secondary);
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.view-toggle:hover {
+    color: var(--mud-palette-text-primary);
+    border-color: var(--mud-palette-primary);
+}
+
+.chart-message {
+    display: grid;
+    place-items: center;
+    min-height: 200px;
+    font-size: 0.85rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+/* Tag bars */
+.tag-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.tag-row {
+    display: grid;
+    grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) 2.5rem;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.25rem 0.4rem;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+    font-size: 0.8rem;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.tag-row:hover,
+.tag-row:focus-visible {
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 6%, transparent);
+    outline: none;
+}
+
+.tag-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tag-track {
+    height: 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 6%, transparent);
+    overflow: hidden;
+}
+
+.tag-bar {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--mud-palette-primary);
+    transition: width 0.3s ease;
+}
+
+.tag-count {
+    text-align: right;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.tag-row.is-selected {
+    background: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
+}
+
+.tag-row.is-dimmed {
+    opacity: 0.45;
+}
