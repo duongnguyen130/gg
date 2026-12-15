@@ -105,9 +105,12 @@
 
                     @if (_rangePreset == DatesPresetKey)
                     {
-                        <MudDateRangePicker @bind-DateRange="_pickedDates" MaxDate="DateTime.Today"
-                                            Variant="Variant.Outlined" Margin="Margin.Dense" Class="range-dates"
-                                            PlaceholderStart="From" PlaceholderEnd="To" DateFormat="MMM d, yyyy" AutoClose="true" />
+                        @* Sized by this wrapper: the picker's own Class lands on an inner column, which stretched it tall *@
+                        <div class="range-dates">
+                            <MudDateRangePicker @bind-DateRange="_pickedDates" MaxDate="DateTime.Today" DisplayMonths="1"
+                                                Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                PlaceholderStart="From" PlaceholderEnd="To" DateFormat="MMM d, yyyy" AutoClose="true" />
+                        </div>
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_loading || !CanApplyDates)" OnClick="ApplyDateRangeAsync">
                             Apply
                         </MudButton>
@@ -158,7 +161,7 @@
             }
 
             <div class="cases-table">
-                <MudTable T="SecOpsCase" Items="FilteredCases" FixedHeader="true" Height="@TableHeight" Loading="_loading && !_hasLoaded" Dense="true" Hover="true"
+                <MudTable T="SecOpsCase" Items="FilteredCases" FixedHeader="true" Loading="_loading && !_hasLoaded" Dense="true" Hover="true"
                           Elevation="0" RowClassFunc="RowClass" LoadingProgressColor="Color.Primary">
                     <HeaderContent>
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.CreatedAt" InitialDirection="SortDirection.Descending">Created</MudTableSortLabel></MudTh>

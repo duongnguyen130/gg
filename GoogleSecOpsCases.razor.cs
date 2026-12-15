@@ -26,8 +26,6 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private const string CaseUrlTemplate = "https://caftb-secops.backstory.chronicle.security/cases/{0}/overview";
     private const string UnassignedLabel = "Unassigned";
 
-    // About 12 rows; longer lists scroll inside the table and the column headers stay visible
-    private const string TableHeight = "560px";
 
     private static readonly string?[] PriorityOptions = [null, "Critical", "High", "Medium", "Low", "Informative"];
     private static readonly char[] NameSeparators = [' ', '.', '_', '-'];
