@@ -6,11 +6,11 @@ using WebApp.Data.ApiKeys;
 
 namespace WebApp.Data.GoogleSecOpsCases;
 
-public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? CreatedAt, string Assignee, string Priority, int? AlertCount);
+public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? CreatedAt, DateTimeOffset? ClosedAt, string Assignee, string Priority, int? AlertCount);
 
 public interface IGoogleSecOpsClient
 {
-    Task<IReadOnlyList<SecOpsCase>> GetOpenCasesAsync(TimeSpan lookback, int pageSize, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, TimeSpan lookback, int pageSize, CancellationToken cancellationToken = default);
     Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default);
     Task<T> PostAsync<T>(string path, object body, CancellationToken cancellationToken = default);
 }
@@ -30,7 +30,7 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
         _apiKeyRepository = apiKeyRepository;
     }
 
-    public async Task<IReadOnlyList<SecOpsCase>> GetOpenCasesAsync(TimeSpan lookback, int pageSize, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, TimeSpan lookback, int pageSize, CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
         var body = new
@@ -38,7 +38,7 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
             timeRangeFilter = 0,
             startTime = now.Subtract(lookback).ToString("o", CultureInfo.InvariantCulture),
             endTime = now.ToString("o", CultureInfo.InvariantCulture),
-            isCaseClosed = false,
+            isCaseClosed = closed,
             requestedPage = 0,
             pageSize
         };
@@ -101,7 +101,8 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
             .Select(item => new SecOpsCase(
                 Id: ReadString(item, "id", "caseId") ?? "-",
                 Title: ReadString(item, "title", "name", "displayName") ?? "(untitled)",
-                CreatedAt: ReadCreationTime(item),
+                CreatedAt: ReadTimestamp(item, "creationTimeUnixTimeInMs", "creationTime", "createTime", "time"),
+                ClosedAt: ReadTimestamp(item, "closingTimeUnixTimeInMs", "closingTime", "closeTime"),
                 Assignee: ReadString(item, "assignedUser", "userAssigned", "assignee") is { Length: > 0 } user ? user : "Unassigned",
                 Priority: NormalizePriority(ReadString(item, "priority")),
                 AlertCount: ReadInt(item, "alertsCount", "alertCount", "numberOfAlerts")))
@@ -109,15 +110,28 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
             .ToArray();
     }
 
-    private static DateTimeOffset? ReadCreationTime(JsonElement item)
+    // Timestamps come as Unix milliseconds in the legacy API and RFC 3339 strings in the Chronicle API
+    private static DateTimeOffset? ReadTimestamp(JsonElement item, params string[] names)
     {
-        if (FindProperty(item, "creationTimeUnixTimeInMs") is { ValueKind: JsonValueKind.Number } ms && ms.TryGetInt64(out var unixMs))
+        foreach (var name in names)
         {
-            return DateTimeOffset.FromUnixTimeMilliseconds(unixMs);
-        }
+            if (FindProperty(item, name) is not { } value)
+            {
+                continue;
+            }
 
-        var text = ReadString(item, "creationTime", "createTime", "time");
-        return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed) ? parsed : null;
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var unixMs) && unixMs > 0)
+            {
+                return DateTimeOffset.FromUnixTimeMilliseconds(unixMs);
+            }
+
+            if (value.ValueKind == JsonValueKind.String &&
+                DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
+            {
+                return parsed;
+            }
+        }
+        return null;
     }
 
     internal static string NormalizePriority(string? raw) => raw?.Trim().ToUpperInvariant().Replace("PRIORITY_", "", StringComparison.Ordinal) switch

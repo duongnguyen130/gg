@@ -14,6 +14,18 @@
         @* Page content goes here. *@
         <div class="cases-page">
             <div class="cases-toolbar">
+                <div class="view-tabs" role="tablist">
+                    <button type="button" role="tab" aria-selected="@(!_showClosed)"
+                            class="view-tab @(!_showClosed ? "view-tab--active" : null)" @onclick="() => SwitchViewAsync(false)">
+                        <MudIcon Icon="@Icons.Material.Outlined.FolderOpen" Size="Size.Small" />
+                        Open
+                    </button>
+                    <button type="button" role="tab" aria-selected="@_showClosed"
+                            class="view-tab @(_showClosed ? "view-tab--active" : null)" @onclick="() => SwitchViewAsync(true)">
+                        <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" />
+                        Closed
+                    </button>
+                </div>
                 <div class="live-pill @(_error is null ? "live-pill--ok" : "live-pill--error")">
                     <span class="live-dot"></span>
                     <span>@(_error is null ? "Live" : "Offline")</span>
@@ -35,7 +47,7 @@
 
             <div class="stat-grid">
                 <button type="button" class="stat-card @(_priorityFilter is null ? "stat-card--active" : null)" @onclick="() => SetPriorityFilter(null)">
-                    <span class="stat-label">Open cases</span>
+                    <span class="stat-label">@(_showClosed ? "Closed cases" : "Open cases")</span>
                     <span class="stat-value">@_cases.Count</span>
                 </button>
                 <button type="button" class="stat-card stat-card--critical @(_priorityFilter == "Critical" ? "stat-card--active" : null)" @onclick="@(() => SetPriorityFilter("Critical"))">
@@ -54,7 +66,7 @@
 
             <div class="filter-bar">
                 <MudTextField T="string" @bind-Value="_search" Immediate="true" Clearable="true"
-                              Placeholder="Search by case ID, name or assignee"
+                              Placeholder="@(_showClosed ? "Search closed cases by ID, name or assignee" : "Search by case ID, name or assignee")"
                               Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                               Variant="Variant.Outlined" Margin="Margin.Dense" Class="search-box" />
                 <div class="priority-filters">
@@ -73,31 +85,27 @@
                           Elevation="0" RowClassFunc="RowClass" LoadingProgressColor="Color.Primary">
                     <HeaderContent>
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.CreatedAt" InitialDirection="SortDirection.Descending">Created</MudTableSortLabel></MudTh>
-                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => TimeOpen(c.CreatedAt)">Time Since Open</MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => PriorityRank(c.Priority)">Priority</MudTableSortLabel></MudTh>
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Id">Case ID</MudTableSortLabel></MudTh>
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Title">Case Name</MudTableSortLabel></MudTh>
                         <MudTh Class="col-center"><MudTableSortLabel T="SecOpsCase" SortBy="c => c.AlertCount ?? -1">Alerts</MudTableSortLabel></MudTh>
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Assignee">Assignee</MudTableSortLabel></MudTh>
-                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => PriorityRank(c.Priority)">Priority</MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => TimeOpen(c)">@(_showClosed ? "Time Open" : "Time Since Open")</MudTableSortLabel></MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd DataLabel="Created">
                             <span class="time-created">@FormatCreated(context.CreatedAt)</span>
                         </MudTd>
-                        <MudTd DataLabel="Time Since Open">
-                            <span class="age @AgeClass(context.CreatedAt)">
-                                <MudIcon Icon="@Icons.Material.Outlined.Timer" Size="Size.Small" />
-                                @FormatTimeOpen(context.CreatedAt)
+                        <MudTd DataLabel="Priority">
+                            <span class="prio @PriorityClass(context.Priority)">
+                                <span class="prio-dot"></span>@context.Priority
                             </span>
                         </MudTd>
                         <MudTd DataLabel="Case ID">
-                            <a class="case-id" href="@CaseUrl(context.Id)" target="_blank" rel="noopener noreferrer">#@context.Id</a>
+                            <a class="case-link" href="@CaseUrl(context.Id)" target="_blank" rel="noopener noreferrer">@context.Id</a>
                         </MudTd>
                         <MudTd DataLabel="Case Name">
-                            <a class="case-title" href="@CaseUrl(context.Id)" target="_blank" rel="noopener noreferrer">
-                                @context.Title
-                                <MudIcon Icon="@Icons.Material.Filled.OpenInNew" Size="Size.Small" Class="open-icon" />
-                            </a>
+                            <a class="case-link" href="@CaseUrl(context.Id)" target="_blank" rel="noopener noreferrer">@context.Title</a>
                             @if (_newIds.Contains(context.Id))
                             {
                                 <span class="new-badge">NEW</span>
@@ -112,16 +120,17 @@
                                 <span>@context.Assignee</span>
                             </div>
                         </MudTd>
-                        <MudTd DataLabel="Priority">
-                            <span class="prio @PriorityClass(context.Priority)">
-                                <span class="prio-dot"></span>@context.Priority
+                        <MudTd DataLabel="@(_showClosed ? "Time Open" : "Time Since Open")">
+                            <span class="age @AgeClass(context)">
+                                <MudIcon Icon="@Icons.Material.Outlined.Timer" Size="Size.Small" />
+                                @FormatTimeOpen(context)
                             </span>
                         </MudTd>
                     </RowTemplate>
                     <NoRecordsContent>
                         <div class="empty-state">
                             <MudIcon Icon="@Icons.Material.Filled.TaskAlt" Size="Size.Large" />
-                            <span>@(_cases.Count == 0 ? "No open cases." : "No cases match your filters.")</span>
+                            <span>@EmptyText</span>
                         </div>
                     </NoRecordsContent>
                 </MudTable>

@@ -75,6 +75,44 @@
     to { transform: rotate(360deg); }
 }
 
+/* Open / Closed tabs */
+.view-tabs {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 10px;
+    border: 1px solid var(--card-border);
+    background: var(--card-bg);
+}
+
+.view-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 1rem;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--mud-palette-text-secondary);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.view-tab:hover {
+    color: var(--mud-palette-text-primary);
+}
+
+.view-tab--active {
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+}
+
+.view-tab--active:hover {
+    color: var(--mud-palette-primary-text);
+}
+
 /* Error */
 .error-banner {
     display: flex;
@@ -241,9 +279,8 @@
 }
 
 .cases-table ::deep .time-created {
-    font-family: Consolas, "Cascadia Mono", monospace;
-    font-size: 0.8rem;
     color: var(--mud-palette-text-secondary);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
@@ -275,6 +312,7 @@
 
 .cases-table ::deep .age--aging { --age: var(--prio-medium); }
 .cases-table ::deep .age--stale { --age: var(--prio-critical); }
+.cases-table ::deep .age--closed { --age: var(--mud-palette-text-secondary); font-weight: 500; }
 
 .cases-table ::deep .alert-count {
     display: inline-grid;
@@ -295,43 +333,19 @@
     background: color-mix(in srgb, var(--prio-high) 14%, transparent);
 }
 
-.cases-table ::deep .case-id {
-    display: inline-block;
-    padding: 0.15rem 0.5rem;
-    border-radius: 6px;
-    font-family: Consolas, "Cascadia Mono", monospace;
-    font-size: 0.8rem;
-    color: var(--mud-palette-primary);
-    background: color-mix(in srgb, var(--mud-palette-primary) 12%, transparent);
-    text-decoration: none;
-    white-space: nowrap;
-}
-
-.cases-table ::deep .case-id:hover {
-    background: color-mix(in srgb, var(--mud-palette-primary) 22%, transparent);
-}
-
-.cases-table ::deep .case-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    color: var(--mud-palette-text-primary);
+.cases-table ::deep .case-link {
+    color: var(--mud-palette-info);
     font-weight: 500;
     text-decoration: none;
+    text-underline-offset: 3px;
 }
 
-.cases-table ::deep .case-title:hover {
-    color: var(--mud-palette-primary);
+.cases-table ::deep .case-link:hover {
+    text-decoration: underline;
 }
 
-.cases-table ::deep .open-icon {
-    font-size: 0.9rem;
-    opacity: 0;
-    transition: opacity 0.15s ease;
-}
-
-.cases-table ::deep .case-title:hover .open-icon {
-    opacity: 1;
+.cases-table ::deep .case-link:visited {
+    color: var(--mud-palette-info-darken);
 }
 
 .cases-table ::deep .new-badge {

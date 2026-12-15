@@ -11,7 +11,8 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Lookback = TimeSpan.FromDays(30);
-    private const int PageSize = 100;
+    private const int OpenPageSize = 100;
+    private const int ClosedPageSize = 200;
     private const string CaseUrlTemplate = "https://caftb-secops.backstory.chronicle.security/cases/{0}/overview";
     private const string UnassignedLabel = "Unassigned";
 
@@ -24,6 +25,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private readonly SemaphoreSlim _loadGate = new(1, 1);
     private PeriodicTimer? _timer;
 
+    private bool _showClosed;
     private IReadOnlyList<SecOpsCase> _cases = [];
     private HashSet<string> _knownIds = [];
     private HashSet<string> _newIds = [];
@@ -40,6 +42,13 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         null when _error is not null => "Not loaded · Retrying every minute",
         null => "Loading…",
         var updated => $"Updated {FormatRelative(updated)} · Refreshes every minute"
+    };
+
+    private string EmptyText => (_cases.Count, _showClosed) switch
+    {
+        (0, true) => "No closed cases in the last 30 days.",
+        (0, false) => "No open cases.",
+        _ => "No cases match your filters."
     };
 
     private IEnumerable<SecOpsCase> FilteredCases
@@ -101,21 +110,52 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
     private Task RefreshNowAsync() => LoadAsync(Telemetry.Triggers.ManualRefresh);
 
-    private async Task LoadAsync(string trigger)
+    private async Task SwitchViewAsync(bool showClosed)
     {
-        if (!await _loadGate.WaitAsync(0))
+        if (_showClosed == showClosed)
+        {
+            return;
+        }
+
+        _showClosed = showClosed;
+        _cases = [];
+        _knownIds = [];
+        _newIds = [];
+        _hasLoaded = false;
+        _lastUpdated = null;
+        _error = null;
+
+        await LoadAsync(Telemetry.Triggers.TabChanged, waitForRunningLoad: true);
+    }
+
+    private async Task LoadAsync(string trigger, bool waitForRunningLoad = false)
+    {
+        if (waitForRunningLoad)
+        {
+            await _loadGate.WaitAsync(_cts.Token);
+        }
+        else if (!await _loadGate.WaitAsync(0))
         {
             LogRefreshSkipped(Logger, trigger, Telemetry.PageArea);
             return;
         }
 
+        var showClosed = _showClosed;
         var stopwatch = Stopwatch.StartNew();
         try
         {
             _loading = true;
             await InvokeAsync(StateHasChanged);
 
-            var cases = await SecOpsClient.GetOpenCasesAsync(Lookback, PageSize, _cts.Token);
+            var pageSize = showClosed ? ClosedPageSize : OpenPageSize;
+            var cases = await SecOpsClient.GetCasesAsync(showClosed, Lookback, pageSize, _cts.Token);
+
+            // The user switched tabs while this request was running
+            if (showClosed != _showClosed)
+            {
+                return;
+            }
+
             TrackNewCases(cases);
             _cases = cases;
             _lastUpdated = DateTimeOffset.Now;
@@ -192,17 +232,19 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         };
     }
 
-    private static TimeSpan TimeOpen(DateTimeOffset? createdAt) =>
-        createdAt is null ? TimeSpan.Zero : DateTimeOffset.UtcNow - createdAt.Value;
+    // Closed cases measure created -> closed; open cases measure created -> now
+    private static TimeSpan TimeOpen(SecOpsCase item) => item.CreatedAt is null
+        ? TimeSpan.Zero
+        : (item.ClosedAt ?? DateTimeOffset.UtcNow) - item.CreatedAt.Value;
 
-    private static string FormatTimeOpen(DateTimeOffset? createdAt)
+    private static string FormatTimeOpen(SecOpsCase item)
     {
-        if (createdAt is null)
+        if (item.CreatedAt is null)
         {
             return "-";
         }
 
-        var open = TimeOpen(createdAt);
+        var open = TimeOpen(item);
         return open switch
         {
             { TotalMinutes: < 1 } => "< 1m",
@@ -212,13 +254,15 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         };
     }
 
-    // Aging thresholds for the Time Since Open color
-    private static string AgeClass(DateTimeOffset? createdAt) => TimeOpen(createdAt) switch
-    {
-        { TotalHours: >= 72 } => "age--stale",
-        { TotalHours: >= 24 } => "age--aging",
-        _ => "age--fresh"
-    };
+    // Aging thresholds for the Time Since Open color; closed cases stay neutral
+    private string AgeClass(SecOpsCase item) => _showClosed
+        ? "age--closed"
+        : TimeOpen(item) switch
+        {
+            { TotalHours: >= 72 } => "age--stale",
+            { TotalHours: >= 24 } => "age--aging",
+            _ => "age--fresh"
+        };
 
     private static string FormatAlertCount(int? alertCount) =>
         alertCount?.ToString(CultureInfo.InvariantCulture) ?? "-";
