@@ -356,6 +356,15 @@
 .cases-table ::deep .case-row.prio--low td:first-child { border-left-color: var(--prio-low); }
 .cases-table ::deep .case-row.prio--info td:first-child { border-left-color: var(--prio-info); }
 
+/* Alternate row shading so neighboring cases are easy to tell apart; follows the theme's text color */
+.cases-table ::deep .mud-table-body tr.case-row:nth-child(even) {
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 5%, transparent);
+}
+
+.cases-table ::deep .mud-table-body tr.case-row:hover {
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 10%, transparent);
+}
+
 .cases-table ::deep .case-row--new {
     animation: highlight 2.5s ease-out;
 }

@@ -24,6 +24,8 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
     public const string ApiKeyName = "SecOps API Key";
     public const string CaseSearchPath = "api/external/v1/search/CaseSearchEverything";
     private const int SearchPageSize = 100;
+    private const string UnassignedLabel = "Unassigned";
+    private static readonly HashSet<string> UnassignedQueues = new(StringComparer.OrdinalIgnoreCase) { "@Tier1", "Tier1" };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly HttpClient _httpClient;
@@ -126,7 +128,7 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
                 Title: ReadString(item, "title", "name", "displayName") ?? "(untitled)",
                 CreatedAt: ReadTimestamp(item, "creationTimeUnixTimeInMs", "creationTime", "createTime", "time"),
                 ClosedAt: ReadTimestamp(item, "closingTimeUnixTimeInMs", "closingTime", "closeTime"),
-                Assignee: ReadString(item, "assignedUser", "userAssigned", "assignee") is { Length: > 0 } user ? user : "Unassigned",
+                Assignee: NormalizeAssignee(ReadString(item, "assignedUser", "userAssigned", "assignee")),
                 Priority: NormalizePriority(ReadString(item, "priority")),
                 AlertCount: ReadInt(item, "alertsCount", "alertCount", "numberOfAlerts")))
             .OrderByDescending(c => c.CreatedAt)
@@ -155,6 +157,13 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
             }
         }
         return null;
+    }
+
+    // Cases still sitting in the Tier 1 queue haven't been picked up by an analyst yet
+    internal static string NormalizeAssignee(string? raw)
+    {
+        var assignee = raw?.Trim();
+        return string.IsNullOrEmpty(assignee) || UnassignedQueues.Contains(assignee) ? UnassignedLabel : assignee;
     }
 
     internal static string NormalizePriority(string? raw) => raw?.Trim().ToUpperInvariant().Replace("PRIORITY_", "", StringComparison.Ordinal) switch
