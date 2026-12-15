@@ -1,0 +1,47 @@
+.cases-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.cases-status {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.live-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+}
+
+.live-dot--ok {
+    background-color: var(--mud-palette-success);
+    animation: pulse 2s ease-in-out infinite;
+}
+
+.live-dot--error {
+    background-color: var(--mud-palette-error);
+}
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+/* ::deep is needed to reach elements rendered inside MudBlazor components */
+.cases-table ::deep .col-time,
+.cases-table ::deep .col-id {
+    white-space: nowrap;
+    font-family: Consolas, "Courier New", monospace;
+}
+
+@media (max-width: 600px) {
+    .cases-toolbar {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}

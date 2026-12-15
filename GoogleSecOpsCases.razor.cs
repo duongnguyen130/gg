@@ -1,0 +1,122 @@
+using Microsoft.AspNetCore.Components;
+using MudBlazor;
+using WebApp.Data.GoogleSecOpsCases;
+
+namespace WebApp.Components.Pages.GoogleSecOpsCases;
+
+public partial class GoogleSecOpsCases : IAsyncDisposable
+{
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan Lookback = TimeSpan.FromDays(30);
+    private const int PageSize = 100;
+    private const string CaseUrlTemplate = "https://caftb-secops.backstory.chronicle.security/cases/{0}/overview";
+
+    [Inject] private IGoogleSecOpsClient SecOpsClient { get; set; } = default!;
+    [Inject] private ILogger<GoogleSecOpsCases> Logger { get; set; } = default!;
+
+    private readonly CancellationTokenSource _cts = new();
+    private readonly SemaphoreSlim _loadGate = new(1, 1);
+    private PeriodicTimer? _timer;
+
+    private IReadOnlyList<SecOpsCase> _cases = [];
+    private bool _loading = true;
+    private string? _error;
+    private DateTimeOffset? _lastUpdated;
+
+    private string StatusText => _lastUpdated is null
+        ? "Loading…"
+        : $"{_cases.Count} open cases · Updated {_lastUpdated.Value.ToLocalTime():HH:mm:ss} · Refreshes every minute";
+
+    // Started after first render so prerendering doesn't call the API twice
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        await LoadAsync();
+        _ = RunRefreshLoopAsync();
+    }
+
+    private async Task RunRefreshLoopAsync()
+    {
+        _timer = new PeriodicTimer(RefreshInterval);
+        try
+        {
+            while (await _timer.WaitForNextTickAsync(_cts.Token))
+            {
+                await LoadAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private Task RefreshNowAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (!await _loadGate.WaitAsync(0))
+        {
+            return;
+        }
+
+        try
+        {
+            _loading = true;
+            await InvokeAsync(StateHasChanged);
+
+            _cases = await SecOpsClient.GetOpenCasesAsync(Lookback, PageSize, _cts.Token);
+            _lastUpdated = DateTimeOffset.Now;
+            _error = null;
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            // Keep the last good results on screen
+            Logger.LogError(ex, "Failed to load Google SecOps cases");
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+            _loadGate.Release();
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private static string CaseUrl(string caseId) =>
+        string.Format(CaseUrlTemplate, Uri.EscapeDataString(caseId));
+
+    private static Color PriorityColor(string priority) => priority switch
+    {
+        "Critical" => Color.Error,
+        "High" => Color.Warning,
+        "Medium" => Color.Info,
+        "Low" => Color.Success,
+        _ => Color.Default
+    };
+
+    private static int PriorityRank(string priority) => priority switch
+    {
+        "Critical" => 5,
+        "High" => 4,
+        "Medium" => 3,
+        "Low" => 2,
+        "Informative" => 1,
+        _ => 0
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        await _cts.CancelAsync();
+        _timer?.Dispose();
+        _cts.Dispose();
+    }
+}

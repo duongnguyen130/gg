@@ -1,0 +1,60 @@
+@page "/GoogleSecOpsCases"
+@attribute [NavigationItem("Google SecOps Cases", NavigationIcon.GoogleSecOpsCases, Order = 72, Keywords = "google, secops, chronicle, siem, soar, cases, alerts, incidents")]
+@attribute [PagePermissionTitle("Google SecOps Cases")]
+@attribute [Authorize]
+@using WebApp.Data.GoogleSecOpsCases
+@inherits PageBase
+
+<PageTitle>Google SecOps Cases</PageTitle>
+
+<WebApp.Components.Shared.Telemetry.TelemetryErrorBoundary Area="@GoogleSecOpsCasesTelemetry.PageArea">
+    <PageHeader PageTitle="Google SecOps Cases" />
+
+    <MudContainer MaxWidth="MaxWidth.False" Class="py-6">
+        @* Page content goes here. *@
+        <div class="cases-toolbar">
+            <div class="cases-status">
+                <span class="live-dot @(_error is null ? "live-dot--ok" : "live-dot--error")"></span>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">@StatusText</MudText>
+            </div>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_loading" OnClick="RefreshNowAsync">
+                Refresh
+            </MudButton>
+        </div>
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4" Dense="true">
+                Couldn't load cases from Google SecOps: @_error
+            </MudAlert>
+        }
+
+        <div class="cases-table">
+            <MudTable T="SecOpsCase" Items="_cases" Loading="_loading" Dense="true" Hover="true" Striped="true" Elevation="1">
+                <HeaderContent>
+                    <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.CreatedAt" InitialDirection="SortDirection.Descending">Created</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Id">Case ID</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Title">Case Name</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Assignee">Assignee</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => PriorityRank(c.Priority)">Priority</MudTableSortLabel></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Created" Class="col-time">@(context.CreatedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "-")</MudTd>
+                    <MudTd DataLabel="Case ID" Class="col-id">
+                        <MudLink Href="@CaseUrl(context.Id)" Target="_blank">@context.Id</MudLink>
+                    </MudTd>
+                    <MudTd DataLabel="Case Name">
+                        <MudLink Href="@CaseUrl(context.Id)" Target="_blank">@context.Title</MudLink>
+                    </MudTd>
+                    <MudTd DataLabel="Assignee">@context.Assignee</MudTd>
+                    <MudTd DataLabel="Priority">
+                        <MudChip T="string" Size="Size.Small" Color="@PriorityColor(context.Priority)">@context.Priority</MudChip>
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <MudText>No open cases.</MudText>
+                </NoRecordsContent>
+            </MudTable>
+        </div>
+    </MudContainer>
+</WebApp.Components.Shared.Telemetry.TelemetryErrorBoundary>
