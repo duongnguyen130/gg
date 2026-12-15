@@ -139,8 +139,8 @@
                             <span class="time-created">@FormatCreated(context.CreatedAt)</span>
                         </MudTd>
                         <MudTd DataLabel="Priority">
-                            <span class="prio">
-                                <span class="prio-dot @PriorityClass(context.Priority)"></span>@context.Priority
+                            <span class="prio @PriorityClass(context.Priority)">
+                                <span class="prio-dot"></span>@context.Priority
                             </span>
                         </MudTd>
                         <MudTd DataLabel="Case ID">
@@ -179,9 +179,9 @@
             </div>
 
             <div class="insights-grid">
-                <HourlyCasesChart Buckets="_hourly" Loading="_activityLoading" Error="_activityError" />
+                <HourlyCasesChart Buckets="_hourly" Loading="_activityLoading" Error="@_activityError" />
                 <PriorityBreakdownChart Title="@(_showClosed ? "Closed cases by priority" : "Open cases by priority")"
-                                        Slices="PrioritySlices" Selected="_priorityFilter" OnSelect="SetPriorityFilter" />
+                                        Slices="PrioritySlices" Selected="@_priorityFilter" OnSelect="SetPriorityFilter" />
             </div>
         </div>
     </MudContainer>

@@ -1,10 +1,9 @@
 .cases-page {
-    /* One-hue ordinal ramp for priority (validated: monotone lightness, visible steps, clears the dark surface) */
-    --prio-critical: #f98f84;
-    --prio-high: #e27b70;
-    --prio-medium: #cc675d;
-    --prio-low: #b6534b;
-    --prio-info: #a04038;
+    --prio-critical: #ef4444;
+    --prio-high: #f97316;
+    --prio-medium: #eab308;
+    --prio-low: #22c55e;
+    --prio-info: #64748b;
     --prio-unknown: var(--mud-palette-text-disabled);
     --card-bg: var(--mud-palette-surface);
     --card-border: var(--mud-palette-lines-default);
@@ -455,30 +454,32 @@
 }
 
 .cases-table ::deep .prio {
+    --prio: var(--prio-unknown);
+
     display: inline-flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.4rem;
     padding: 0.2rem 0.65rem;
     border-radius: 999px;
-    border: 1px solid var(--card-border);
     font-size: 0.75rem;
     font-weight: 600;
-    color: var(--mud-palette-text-primary);
+    color: var(--prio);
+    background: color-mix(in srgb, var(--prio) 14%, transparent);
     white-space: nowrap;
 }
 
 .cases-table ::deep .prio-dot {
-    width: 9px;
-    height: 9px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
-    background: var(--prio-unknown);
+    background: currentColor;
 }
 
-.cases-table ::deep .prio-dot.prio--critical { background: var(--prio-critical); }
-.cases-table ::deep .prio-dot.prio--high { background: var(--prio-high); }
-.cases-table ::deep .prio-dot.prio--medium { background: var(--prio-medium); }
-.cases-table ::deep .prio-dot.prio--low { background: var(--prio-low); }
-.cases-table ::deep .prio-dot.prio--info { background: var(--prio-info); }
+.cases-table ::deep .prio.prio--critical { --prio: var(--prio-critical); }
+.cases-table ::deep .prio.prio--high { --prio: var(--prio-high); }
+.cases-table ::deep .prio.prio--medium { --prio: var(--prio-medium); }
+.cases-table ::deep .prio.prio--low { --prio: var(--prio-low); }
+.cases-table ::deep .prio.prio--info { --prio: var(--prio-info); }
 
 .cases-table ::deep .empty-state {
     display: flex;
