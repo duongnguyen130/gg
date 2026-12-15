@@ -21,25 +21,11 @@ public partial class HourlyCasesChart
 
     private int Peak => Buckets.Count == 0 ? 0 : Buckets.Max(b => b.Total);
     private int PeakIndex => Buckets.ToList().FindLastIndex(b => b.Total == Peak);
-    private int AxisMax => NiceMax(Peak);
-    private IEnumerable<int> Ticks => Enumerable.Range(0, 5).Select(i => AxisMax * i / 4).Distinct();
+    private int Step => NiceStep(Peak);
+    private int AxisMax => Math.Max(Step, (int)Math.Ceiling(Peak / (double)Step) * Step);
+    private IEnumerable<int> Ticks => Enumerable.Range(0, (AxisMax / Step) + 1).Select(i => i * Step);
 
-    private string Subtitle
-    {
-        get
-        {
-            if (Buckets.Count == 0)
-            {
-                return "Last 24 hours · open and closed";
-            }
-
-            var total = Buckets.Sum(b => b.Total);
-            return Peak == 0
-                ? "Last 24 hours · no new cases"
-                : string.Create(CultureInfo.InvariantCulture,
-                    $"Last 24 hours · {total} total · peak {Peak} at {HourLabel(Buckets[PeakIndex])}");
-        }
-    }
+    private static string Subtitle => "Last 24 hours";
 
     private string AriaSummary => string.Create(CultureInfo.InvariantCulture,
         $"Column chart of cases created per hour over the last 24 hours. {Buckets.Sum(b => b.Total)} cases in total, peak of {Peak}.");
@@ -75,17 +61,17 @@ public partial class HourlyCasesChart
         }
     }
 
-    private static int NiceMax(int peak)
+    // Smallest 1/2/5 x 10^n step that fits the peak in at most 4 gridline intervals
+    private static int NiceStep(int peak)
     {
         if (peak <= 4)
         {
-            return 4;
+            return 1;
         }
 
         var rawStep = peak / 4.0;
         var magnitude = Math.Pow(10, Math.Floor(Math.Log10(rawStep)));
-        var step = NiceStepMultipliers.Select(m => m * magnitude).First(s => s >= rawStep);
-        return (int)(Math.Ceiling(peak / step) * step);
+        return (int)NiceStepMultipliers.Select(m => m * magnitude).First(s => s >= rawStep);
     }
 
     private static string Pct(int value, int max) =>

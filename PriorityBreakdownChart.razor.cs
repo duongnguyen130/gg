@@ -14,7 +14,6 @@ public partial class PriorityBreakdownChart
     private sealed record Arc(PrioritySlice Slice, string DashArray, string DashOffset);
 
     [Parameter] public string Title { get; set; } = "Last 24 Hours Cases by Priority";
-    [Parameter] public string? Caption { get; set; }
     [Parameter] public IReadOnlyList<PrioritySlice> Slices { get; set; } = [];
     [Parameter] public string? Selected { get; set; }
     [Parameter] public EventCallback<string?> OnSelect { get; set; }
@@ -22,9 +21,6 @@ public partial class PriorityBreakdownChart
     private int Total => Slices.Sum(s => s.Count);
 
     private PrioritySlice? SelectedSlice => Slices.FirstOrDefault(s => s.Priority == Selected);
-
-    private string Subtitle => string.Create(CultureInfo.InvariantCulture,
-        $"{(Caption is null ? null : Caption + " · ")}click a segment to filter the table");
 
     private string CenterValue => (SelectedSlice?.Count ?? Total).ToString(CultureInfo.InvariantCulture);
 
