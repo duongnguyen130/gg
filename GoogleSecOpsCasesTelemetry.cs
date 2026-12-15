@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging;
-
 namespace WebApp.Data.GoogleSecOpsCases;
 
 /// <summary>Telemetry names for Google SecOps Cases. Keep them stable: App Health queries and dashboards depend on them.</summary>
@@ -22,11 +20,16 @@ public static class GoogleSecOpsCasesTelemetry
         public const string ManualRefresh = "ManualRefresh";
     }
 
-    /// <summary>Log event IDs for the page.</summary>
+    /// <summary>Log event IDs and names. Constants so they can be used in [LoggerMessage] attributes.</summary>
     public static class Events
     {
-        public static readonly EventId CasesLoaded = new(7201, "GoogleSecOpsCases.CasesLoaded");
-        public static readonly EventId CasesLoadFailed = new(7202, "GoogleSecOpsCases.CasesLoadFailed");
-        public static readonly EventId RefreshSkipped = new(7203, "GoogleSecOpsCases.RefreshSkipped");
+        public const int CasesLoadedId = 7201;
+        public const string CasesLoaded = "GoogleSecOpsCases.CasesLoaded";
+
+        public const int CasesLoadFailedId = 7202;
+        public const string CasesLoadFailed = "GoogleSecOpsCases.CasesLoadFailed";
+
+        public const int RefreshSkippedId = 7203;
+        public const string RefreshSkipped = "GoogleSecOpsCases.RefreshSkipped";
     }
 }

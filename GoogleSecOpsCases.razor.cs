@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Logging;
 using MudBlazor;
 using WebApp.Data.GoogleSecOpsCases;
 using Telemetry = WebApp.Data.GoogleSecOpsCases.GoogleSecOpsCasesTelemetry;
@@ -62,9 +63,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     {
         if (!await _loadGate.WaitAsync(0))
         {
-            Logger.LogDebug(Telemetry.Events.RefreshSkipped,
-                "Skipped {Trigger} load in {Area}; a load is already running",
-                trigger, Telemetry.PageArea);
+            LogRefreshSkipped(Logger, trigger, Telemetry.PageArea);
             return;
         }
 
@@ -78,9 +77,9 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             _lastUpdated = DateTimeOffset.Now;
             _error = null;
 
-            Logger.LogInformation(Telemetry.Events.CasesLoaded,
-                "Loaded {CaseCount} cases from {Dependency} in {DurationMs} ms ({Trigger}, {Area})",
-                _cases.Count, Telemetry.DependencyName, stopwatch.ElapsedMilliseconds, trigger, Telemetry.PageArea);
+            var caseCount = _cases.Count;
+            var durationMs = stopwatch.ElapsedMilliseconds;
+            LogCasesLoaded(Logger, caseCount, Telemetry.DependencyName, durationMs, trigger, Telemetry.PageArea);
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)
         {
@@ -89,9 +88,8 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         catch (Exception ex)
         {
             // Keep the last good results on screen
-            Logger.LogError(Telemetry.Events.CasesLoadFailed, ex,
-                "Failed to load cases from {Dependency} after {DurationMs} ms ({Trigger}, {Area})",
-                Telemetry.DependencyName, stopwatch.ElapsedMilliseconds, trigger, Telemetry.PageArea);
+            var durationMs = stopwatch.ElapsedMilliseconds;
+            LogCasesLoadFailed(Logger, ex, Telemetry.DependencyName, durationMs, trigger, Telemetry.PageArea);
             _error = ex.Message;
         }
         finally
@@ -102,6 +100,18 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
         await InvokeAsync(StateHasChanged);
     }
+
+    [LoggerMessage(EventId = Telemetry.Events.RefreshSkippedId, EventName = Telemetry.Events.RefreshSkipped, Level = LogLevel.Debug,
+        Message = "Skipped {Trigger} load in {Area}; a load is already running")]
+    private static partial void LogRefreshSkipped(ILogger logger, string trigger, string area);
+
+    [LoggerMessage(EventId = Telemetry.Events.CasesLoadedId, EventName = Telemetry.Events.CasesLoaded, Level = LogLevel.Information,
+        Message = "Loaded {CaseCount} cases from {Dependency} in {DurationMs} ms ({Trigger}, {Area})")]
+    private static partial void LogCasesLoaded(ILogger logger, int caseCount, string dependency, long durationMs, string trigger, string area);
+
+    [LoggerMessage(EventId = Telemetry.Events.CasesLoadFailedId, EventName = Telemetry.Events.CasesLoadFailed, Level = LogLevel.Error,
+        Message = "Failed to load cases from {Dependency} after {DurationMs} ms ({Trigger}, {Area})")]
+    private static partial void LogCasesLoadFailed(ILogger logger, Exception exception, string dependency, long durationMs, string trigger, string area);
 
     private static string CaseUrl(string caseId) =>
         string.Format(CaseUrlTemplate, Uri.EscapeDataString(caseId));
