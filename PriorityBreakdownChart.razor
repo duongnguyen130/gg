@@ -12,31 +12,42 @@
 
     @if (Total == 0)
     {
-        <div class="chart-message">No cases to break down.</div>
+        <div class="chart-message">No cases in the last 24 hours.</div>
     }
     else
     {
-        <div class="hbars" role="list">
-            @foreach (var slice in Slices)
-            {
-                var isSelected = Selected == slice.Priority;
-                <button type="button" role="listitem"
-                        class="hbar-row @(isSelected ? "hbar-row--selected" : null) @(Selected is not null && !isSelected ? "hbar-row--dimmed" : null)"
-                        title="@SliceTitle(slice)"
-                        @onclick="() => OnSelect.InvokeAsync(isSelected ? null : slice.Priority)">
-                    <span class="hbar-name">
+        <div class="donut-layout">
+            <svg class="donut" viewBox="0 0 200 200" role="img" aria-label="@AriaSummary">
+                <circle class="track" cx="100" cy="100" r="@Radius" />
+                @foreach (var arc in Arcs)
+                {
+                    <circle class="arc @arc.Slice.CssClass @ArcState(arc.Slice)"
+                            cx="100" cy="100" r="@Radius"
+                            stroke-dasharray="@arc.DashArray"
+                            stroke-dashoffset="@arc.DashOffset"
+                            transform="rotate(-90 100 100)"
+                            @onclick="() => Toggle(arc.Slice)">
+                        <title>@SliceTitle(arc.Slice)</title>
+                    </circle>
+                }
+                <text class="donut-total" x="100" y="98" text-anchor="middle">@CenterValue</text>
+                <text class="donut-caption" x="100" y="120" text-anchor="middle">@CenterCaption</text>
+            </svg>
+
+            <div class="legend" role="list">
+                @foreach (var slice in Slices)
+                {
+                    <button type="button" role="listitem"
+                            class="legend-row @ArcState(slice)"
+                            disabled="@(slice.Count == 0)"
+                            @onclick="() => Toggle(slice)">
                         <span class="swatch @slice.CssClass"></span>
-                        @slice.Priority
-                    </span>
-                    <span class="hbar-track">
-                        @if (slice.Count > 0)
-                        {
-                            <span class="hbar @slice.CssClass" style="width: @Pct(slice.Count)%"></span>
-                        }
-                        <span class="hbar-value">@slice.Count</span>
-                    </span>
-                </button>
-            }
+                        <span class="legend-name">@slice.Priority</span>
+                        <span class="legend-count">@slice.Count</span>
+                        <span class="legend-pct">@Percent(slice)</span>
+                    </button>
+                }
+            </div>
         </div>
     }
 </div>
