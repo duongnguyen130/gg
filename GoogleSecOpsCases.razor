@@ -103,6 +103,16 @@
                         </MudButton>
                     }
 
+                    @if (_rangePreset == DatesPresetKey)
+                    {
+                        <MudDateRangePicker @bind-DateRange="_pickedDates" MaxDate="DateTime.Today"
+                                            Variant="Variant.Outlined" Margin="Margin.Dense" Class="range-dates"
+                                            PlaceholderStart="From" PlaceholderEnd="To" DateFormat="MMM d, yyyy" AutoClose="true" />
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_loading || !CanApplyDates)" OnClick="ApplyDateRangeAsync">
+                            Apply
+                        </MudButton>
+                    }
+
                     <span class="range-hint">Showing @_appliedRange.Label · based on case creation time</span>
                 </div>
             }
@@ -148,7 +158,7 @@
             }
 
             <div class="cases-table">
-                <MudTable T="SecOpsCase" Items="FilteredCases" Loading="_loading && !_hasLoaded" Dense="true" Hover="true"
+                <MudTable T="SecOpsCase" Items="FilteredCases" FixedHeader="true" Height="@TableHeight" Loading="_loading && !_hasLoaded" Dense="true" Hover="true"
                           Elevation="0" RowClassFunc="RowClass" LoadingProgressColor="Color.Primary">
                     <HeaderContent>
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.CreatedAt" InitialDirection="SortDirection.Descending">Created</MudTableSortLabel></MudTh>
@@ -216,19 +226,17 @@
             <div class="insights-section">
                 <div class="insights-head">
                     <span class="insights-title">Charts</span>
-                    @if (_chartTruncated)
-                    {
-                        <span class="insights-note">Showing the newest cases only; counts may be low for this period</span>
-                    }
-                    <div class="toolbar-spacer"></div>
-                    <MudIcon Icon="@Icons.Material.Outlined.DateRange" Size="Size.Small" Class="range-icon" />
                     <MudSelect T="ChartPeriod" Value="_chartPeriod" ValueChanged="OnChartPeriodChangedAsync"
-                               Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="range-select">
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="chart-period-select">
                         @foreach (var period in ChartPeriods)
                         {
                             <MudSelectItem T="ChartPeriod" Value="@period">@HourlyCasesChart.PeriodLabel(period)</MudSelectItem>
                         }
                     </MudSelect>
+                    @if (_chartTruncated)
+                    {
+                        <span class="insights-note">Showing the newest cases only; counts may be low for this period</span>
+                    }
                 </div>
 
                 <div class="insights-grid">

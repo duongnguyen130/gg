@@ -372,8 +372,9 @@
 
 /* Table */
 /* Table card grows to fill spare height, which pushes the charts to the bottom of the screen */
+/* Fixed-height table (see TableHeight); the charts stay at the bottom through .insights-section's margin-top: auto */
 .cases-table {
-    flex: 1 0 auto;
+    flex: 0 0 auto;
     border-radius: var(--radius);
     border: 1px solid var(--card-border);
     background: var(--card-bg);
@@ -390,7 +391,8 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--mud-palette-text-secondary);
-    background: color-mix(in srgb, var(--mud-palette-text-primary) 4%, transparent);
+    /* Opaque so rows don't show through the sticky header while scrolling */
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 4%, var(--card-bg));
 }
 
 .cases-table ::deep .mud-table-cell {
@@ -618,6 +620,18 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--mud-palette-text-secondary);
+}
+
+/* From / To date picker on the Closed and All tabs */
+::deep .range-dates {
+    flex: 0 0 280px;
+    margin: 0;
+}
+
+/* Compact chart period dropdown, right next to the "Charts" label */
+::deep .chart-period-select {
+    flex: 0 0 150px;
+    margin: 0;
 }
 
 .insights-note {

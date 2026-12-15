@@ -21,9 +21,13 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     // 7-day and 1-month chart data pages through a lot of cases, so it refreshes less often than the table
     private static readonly TimeSpan LongChartRefreshInterval = TimeSpan.FromMinutes(10);
     private const string CustomPresetKey = "custom";
+    private const string DatesPresetKey = "dates";
     private const string Last24HoursPresetKey = "24h";
     private const string CaseUrlTemplate = "https://caftb-secops.backstory.chronicle.security/cases/{0}/overview";
     private const string UnassignedLabel = "Unassigned";
+
+    // About 12 rows; longer lists scroll inside the table and the column headers stay visible
+    private const string TableHeight = "560px";
 
     private static readonly string?[] PriorityOptions = [null, "Critical", "High", "Medium", "Low", "Informative"];
     private static readonly char[] NameSeparators = [' ', '.', '_', '-'];
@@ -38,7 +42,8 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         new(Last24HoursPresetKey, "Last 24 hours", Last24Hours),
         new("7d", "Last 7 days", new TimeRange(7, RangeUnit.Days)),
         new("1mo", "Last 1 month", new TimeRange(1, RangeUnit.Months)),
-        new(CustomPresetKey, "Custom…", null)
+        new(CustomPresetKey, "Custom…", null),
+        new(DatesPresetKey, "Date range…", null)
     ];
 
     private static readonly TimeRange Last24Hours = new(24, RangeUnit.Hours);
@@ -49,9 +54,24 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
     private enum RangeUnit { Hours, Days, Weeks, Months, Years }
 
-    private readonly record struct TimeRange(int Amount, RangeUnit Unit)
+    // Either relative ("last 3 days") or fixed dates (From and To set, To exclusive)
+    private readonly record struct TimeRange(int Amount, RangeUnit Unit, DateTimeOffset? From = null, DateTimeOffset? To = null)
     {
-        public DateTimeOffset StartFrom(DateTimeOffset now) => Unit switch
+        public bool IsFixed => From is not null;
+
+        public DateTimeOffset EndAt(DateTimeOffset now) => To is { } to && to < now ? to : now;
+
+        public static TimeRange Dates(DateTime firstDay, DateTime lastDay)
+        {
+            var from = LocalMidnight(firstDay);
+            var to = LocalMidnight(lastDay.AddDays(1));
+            return new TimeRange(0, RangeUnit.Days, from, to);
+        }
+
+        private static DateTimeOffset LocalMidnight(DateTime day) =>
+            new(day.Date, TimeZoneInfo.Local.GetUtcOffset(day.Date));
+
+        public DateTimeOffset StartFrom(DateTimeOffset now) => From ?? Unit switch
         {
             RangeUnit.Hours => now.AddHours(-Amount),
             RangeUnit.Days => now.AddDays(-Amount),
@@ -60,7 +80,12 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             _ => now.AddYears(-Amount)
         };
 
-        public string Label => string.Create(CultureInfo.InvariantCulture, $"the last {Amount} {UnitLabel(Unit, Amount != 1)}");
+        public string Label => (From, To) switch
+        {
+            ({ } from, { } to) when from.Date == to.AddDays(-1).Date => from.ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
+            ({ } from, { } to) => string.Create(CultureInfo.InvariantCulture, $"{from:MMM d, yyyy} – {to.AddDays(-1):MMM d, yyyy}"),
+            _ => string.Create(CultureInfo.InvariantCulture, $"the last {Amount} {UnitLabel(Unit, Amount != 1)}")
+        };
     }
 
     private sealed record RangePreset(string Key, string Label, TimeRange? Range);
@@ -105,6 +130,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private int _customAmount = 3;
     private RangeUnit _customUnit = RangeUnit.Days;
     private TimeRange _appliedRange = Last24Hours;
+    private DateRange? _pickedDates;
 
     private string StatusText => _lastUpdated switch
     {
@@ -286,7 +312,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     {
         var now = DateTimeOffset.UtcNow;
         var chartRange = ChartRange(_chartPeriod);
-        var coversChart = _appliedRange.StartFrom(now) <= chartRange.StartFrom(now);
+        var coversChart = _appliedRange.StartFrom(now) <= chartRange.StartFrom(now) && _appliedRange.EndAt(now) >= now;
         if (_view == CaseView.All && coversChart)
         {
             return;
@@ -373,6 +399,12 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         }
 
         var now = DateTimeOffset.UtcNow;
+        // A date range that ended in the past can't gain new cases
+        if (_appliedRange.IsFixed && _appliedRange.EndAt(now) < now)
+        {
+            return false;
+        }
+
         return now - _appliedRange.StartFrom(now) <= ClosedAutoRefreshLimit;
     }
 
@@ -385,6 +417,12 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             await ApplyRangeAsync(range);
         }
     }
+
+    private bool CanApplyDates => _pickedDates is { Start: not null, End: not null };
+
+    private Task ApplyDateRangeAsync() => _pickedDates is { Start: { } first, End: { } last }
+        ? ApplyRangeAsync(TimeRange.Dates(first <= last ? first : last, first <= last ? last : first))
+        : Task.CompletedTask;
 
     private Task ApplyCustomRangeAsync() =>
         ApplyRangeAsync(new TimeRange(Math.Clamp(_customAmount, 1, 999), _customUnit));
@@ -444,7 +482,8 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
             var now = DateTimeOffset.UtcNow;
             var createdAfter = view == CaseView.Open ? now - OpenLookback : range.StartFrom(now);
-            var (cases, truncated) = await FetchCasesAsync(view, createdAfter);
+            var createdBefore = view == CaseView.Open ? (DateTimeOffset?)null : range.To;
+            var (cases, truncated) = await FetchCasesAsync(view, createdAfter, createdBefore);
 
             // The user switched tabs or ranges while this request was running
             if (view != _view || range != _appliedRange)
@@ -487,18 +526,18 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     }
 
     // All runs the open and closed searches one after the other, because the API key lookup may share a scoped DbContext
-    private async Task<(IReadOnlyList<SecOpsCase> Cases, bool Truncated)> FetchCasesAsync(CaseView view, DateTimeOffset createdAfter)
+    private async Task<(IReadOnlyList<SecOpsCase> Cases, bool Truncated)> FetchCasesAsync(CaseView view, DateTimeOffset createdAfter, DateTimeOffset? createdBefore)
     {
         if (view != CaseView.All)
         {
             var closed = view == CaseView.Closed;
             var maxResults = closed ? ClosedMaxResults : OpenMaxResults;
-            var single = await SecOpsClient.GetCasesAsync(closed, createdAfter, maxResults, _cts.Token);
+            var single = await SecOpsClient.GetCasesAsync(closed, createdAfter, maxResults, _cts.Token, createdBefore);
             return (single, single.Count >= maxResults);
         }
 
-        var openCases = await SecOpsClient.GetCasesAsync(false, createdAfter, ClosedMaxResults, _cts.Token);
-        var closedCases = await SecOpsClient.GetCasesAsync(true, createdAfter, ClosedMaxResults, _cts.Token);
+        var openCases = await SecOpsClient.GetCasesAsync(false, createdAfter, ClosedMaxResults, _cts.Token, createdBefore);
+        var closedCases = await SecOpsClient.GetCasesAsync(true, createdAfter, ClosedMaxResults, _cts.Token, createdBefore);
         var merged = openCases.Concat(closedCases)
             .DistinctBy(c => c.Id, StringComparer.Ordinal)
             .OrderByDescending(c => c.CreatedAt)

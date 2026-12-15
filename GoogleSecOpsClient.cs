@@ -17,7 +17,7 @@ public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? Created
 
 public interface IGoogleSecOpsClient
 {
-    Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, DateTimeOffset createdAfter, int maxResults, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, DateTimeOffset createdAfter, int maxResults, CancellationToken cancellationToken = default, DateTimeOffset? createdBefore = null);
     Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default);
     Task<T> PostAsync<T>(string path, object body, CancellationToken cancellationToken = default);
 }
@@ -41,9 +41,10 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
     }
 
     // Pages through results until a short page, a page with nothing new, or maxResults
-    public async Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, DateTimeOffset createdAfter, int maxResults, CancellationToken cancellationToken = default)
+    // createdBefore is exclusive; null means up to now
+    public async Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, DateTimeOffset createdAfter, int maxResults, CancellationToken cancellationToken = default, DateTimeOffset? createdBefore = null)
     {
-        var endTime = DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+        var endTime = (createdBefore ?? DateTimeOffset.UtcNow).ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
         var startTime = createdAfter.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
         var results = new Dictionary<string, SecOpsCase>(StringComparer.Ordinal);
 
