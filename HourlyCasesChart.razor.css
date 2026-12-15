@@ -114,6 +114,15 @@
     align-items: stretch;
 }
 
+.head-actions {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.columns {
+    user-select: none;
+}
+
 .slot {
     position: relative;
     flex: 1;
@@ -121,7 +130,7 @@
     justify-content: center;
     align-items: flex-end;
     outline: none;
-    cursor: default;
+    cursor: pointer;
 }
 
 .slot:hover,
@@ -136,6 +145,25 @@
     border-radius: 4px 4px 0 0;
     background: var(--mud-palette-primary);
     transition: height 0.3s ease;
+}
+
+/* Range selection: picked hours are tinted, the rest fade */
+.slot--selected,
+.slot--selecting {
+    background: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
+}
+
+.slot--selected:hover,
+.slot--selecting:hover {
+    background: color-mix(in srgb, var(--mud-palette-primary) 20%, transparent);
+}
+
+.slot--dimmed .bar {
+    opacity: 0.35;
+}
+
+.columns--dragging .tip {
+    display: none;
 }
 
 .cap-label {
@@ -201,6 +229,13 @@
     color: var(--mud-palette-text-secondary);
 }
 
+.tip-hint {
+    margin-top: 0.3rem;
+    font-size: 0.7rem;
+    color: var(--mud-palette-text-secondary);
+    opacity: 0.8;
+}
+
 .x-axis {
     display: flex;
     height: 22px;
@@ -244,4 +279,16 @@
     padding: 0.35rem 0.5rem;
     color: var(--mud-palette-text-primary);
     border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.row-pick {
+    cursor: pointer;
+}
+
+.row-pick:hover td {
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 5%, transparent);
+}
+
+.row-pick--selected td {
+    background: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
 }

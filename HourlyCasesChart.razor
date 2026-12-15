@@ -4,9 +4,15 @@
             <div class="chart-title">Cases created per hour</div>
             <div class="chart-sub">@Subtitle</div>
         </div>
-        <button type="button" class="view-toggle" @onclick="ToggleView" disabled="@(Buckets.Count == 0)">
-            @(_showTable ? "Show chart" : "Show table")
-        </button>
+        <div class="head-actions">
+            @if (Selected is not null)
+            {
+                <button type="button" class="view-toggle" @onclick="ClearAsync">Clear filter</button>
+            }
+            <button type="button" class="view-toggle" @onclick="ToggleView" disabled="@(Buckets.Count == 0)">
+                @(_showTable ? "Show chart" : "Show table")
+            </button>
+        </div>
     </div>
 
     @if (Error is not null)
@@ -25,9 +31,11 @@
                     <tr><th>Hour</th><th>Total</th><th>Open</th><th>Closed</th></tr>
                 </thead>
                 <tbody>
-                    @foreach (var bucket in Buckets.Reverse())
+                    @for (var i = Buckets.Count - 1; i >= 0; i--)
                     {
-                        <tr>
+                        var index = i;
+                        var bucket = Buckets[i];
+                        <tr class="row-pick @RowState(index)" @onclick="() => SelectSingleAsync(index)">
                             <td>@HourRange(bucket)</td>
                             <td>@bucket.Total</td>
                             <td>@bucket.Open</td>
@@ -53,12 +61,18 @@
                     {
                         <div class="gridline" style="bottom: @Pct(tick, AxisMax)%"></div>
                     }
-                    <div class="columns">
+                    <div class="columns @(_dragAnchor is not null ? "columns--dragging" : null)" @onmouseleave="FinishDragAsync">
                         @for (var i = 0; i < Buckets.Count; i++)
                         {
+                            var index = i;
                             var bucket = Buckets[i];
                             var isPeak = bucket.Total > 0 && bucket.Total == Peak && i == PeakIndex;
-                            <div class="slot @TipEdgeClass(i)" tabindex="0" aria-label="@BucketAria(bucket)">
+                            <div class="slot @TipEdgeClass(i) @SlotState(index)" tabindex="0" role="button"
+                                 aria-label="@BucketAria(bucket)" aria-pressed="@IsInSelection(index)"
+                                 @onmousedown="e => StartDrag(e, index)" @onmousedown:preventDefault
+                                 @onmouseenter="() => ExtendDrag(index)"
+                                 @onmouseup="() => EndDragAsync(index)"
+                                 @onkeydown="e => OnSlotKeyDownAsync(e, index)">
                                 @if (bucket.Total > 0)
                                 {
                                     <div class="bar" style="height: @Pct(bucket.Total, AxisMax)%"></div>
@@ -71,6 +85,7 @@
                                     <div class="tip-title">@HourRange(bucket)</div>
                                     <div class="tip-value">@bucket.Total @(bucket.Total == 1 ? "case" : "cases")</div>
                                     <div class="tip-detail">@bucket.Open open · @bucket.Closed closed</div>
+                                    <div class="tip-hint">Click to filter · drag for a range</div>
                                 </div>
                             </div>
                         }

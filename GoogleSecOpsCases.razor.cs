@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
+using MudBlazor;
 using WebApp.Data.GoogleSecOpsCases;
 using Telemetry = WebApp.Data.GoogleSecOpsCases.GoogleSecOpsCasesTelemetry;
 
@@ -15,6 +16,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private const int OpenMaxResults = 500;
     private const int ClosedMaxResults = 1000;
     private const string CustomPresetKey = "custom";
+    private const string Last24HoursPresetKey = "24h";
     private const string CaseUrlTemplate = "https://caftb-secops.backstory.chronicle.security/cases/{0}/overview";
     private const string UnassignedLabel = "Unassigned";
 
@@ -28,11 +30,17 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private static readonly RangePreset[] RangePresets =
     [
         new("12h", "Last 12 hours", new TimeRange(12, RangeUnit.Hours)),
-        new("24h", "Last 24 hours", new TimeRange(24, RangeUnit.Hours)),
+        new(Last24HoursPresetKey, "Last 24 hours", Last24Hours),
         new("7d", "Last 7 days", new TimeRange(7, RangeUnit.Days)),
         new("1mo", "Last 1 month", new TimeRange(1, RangeUnit.Months)),
         new(CustomPresetKey, "Custom…", null)
     ];
+
+    private static readonly TimeRange Last24Hours = new(24, RangeUnit.Hours);
+
+    private static readonly CaseView[] Views = [CaseView.Open, CaseView.Closed, CaseView.All];
+
+    private enum CaseView { Open, Closed, All }
 
     private enum RangeUnit { Hours, Days, Weeks, Months, Years }
 
@@ -59,7 +67,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private readonly SemaphoreSlim _loadGate = new(1, 1);
     private PeriodicTimer? _timer;
 
-    private bool _showClosed;
+    private CaseView _view = CaseView.Open;
     private IReadOnlyList<SecOpsCase> _cases = [];
     private HashSet<string> _knownIds = [];
     private HashSet<string> _newIds = [];
@@ -70,6 +78,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
     private string? _search;
     private string? _priorityFilter;
+    private HourWindow? _hourFilter;
     private bool _truncated;
 
     private IReadOnlyList<HourBucket> _hourly = [];
@@ -77,10 +86,10 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private bool _activityLoading = true;
     private string? _activityError;
 
-    private string _rangePreset = "24h";
+    private string _rangePreset = Last24HoursPresetKey;
     private int _customAmount = 3;
     private RangeUnit _customUnit = RangeUnit.Days;
-    private TimeRange _appliedRange = new(24, RangeUnit.Hours);
+    private TimeRange _appliedRange = Last24Hours;
 
     private string StatusText => _lastUpdated switch
     {
@@ -89,12 +98,32 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         var updated => $"Updated {FormatRelative(updated)} · Refreshes every minute"
     };
 
-    private string EmptyText => (_cases.Count, _showClosed) switch
+    private string EmptyText => (_cases.Count, _view) switch
     {
-        (0, true) => $"No closed cases in {_appliedRange.Label}.",
-        (0, false) => "No open cases.",
+        (0, CaseView.Closed) => $"No closed cases in {_appliedRange.Label}.",
+        (0, CaseView.All) => $"No cases in {_appliedRange.Label}.",
+        (0, _) => "No open cases.",
         _ => "No cases match your filters."
     };
+
+    // Open shows every open case from the last 30 days; Closed and All use the time range picker
+    private bool UsesTimeRange => _view != CaseView.Open;
+
+    private string CountLabel => _view switch
+    {
+        CaseView.Closed => "Closed cases",
+        CaseView.All => "All cases",
+        _ => "Open cases"
+    };
+
+    private string SearchPlaceholder => _view switch
+    {
+        CaseView.Closed => "Search closed cases by ID, name or assignee",
+        CaseView.All => "Search open and closed cases by ID, name or assignee",
+        _ => "Search by case ID, name or assignee"
+    };
+
+    private string TimeColumnLabel => _view == CaseView.Open ? "Time Since Open" : "Time Open";
 
     private IEnumerable<SecOpsCase> FilteredCases
     {
@@ -105,6 +134,11 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             if (_priorityFilter is not null)
             {
                 query = query.Where(c => c.Priority == _priorityFilter);
+            }
+
+            if (_hourFilter is { } window)
+            {
+                query = query.Where(c => window.Contains(c.CreatedAt));
             }
 
             if (!string.IsNullOrWhiteSpace(_search))
@@ -144,6 +178,46 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
     private void SetPriorityFilter(string? priority) => _priorityFilter = priority;
 
+    private void ClearHourFilter() => _hourFilter = null;
+
+    // Donut segments count open + closed cases, so a click opens the All tab for that priority
+    private async Task OnPriorityChartSelectAsync(string? priority)
+    {
+        _priorityFilter = priority;
+        if (priority is not null)
+        {
+            await ShowChartCasesAsync();
+        }
+    }
+
+    // Hour columns count open + closed cases, so a selection opens the All tab for that hour range
+    private async Task OnHourRangeSelectAsync(HourWindow? window)
+    {
+        _hourFilter = window;
+        if (window is not null)
+        {
+            await ShowChartCasesAsync();
+        }
+    }
+
+    // Both charts cover the last 24 hours, so keep a longer All range the user already picked; otherwise use Last 24 hours
+    private async Task ShowChartCasesAsync()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var coversChart = _appliedRange.StartFrom(now) <= Last24Hours.StartFrom(now);
+        if (_view == CaseView.All && coversChart)
+        {
+            return;
+        }
+
+        if (!coversChart)
+        {
+            _rangePreset = Last24HoursPresetKey;
+        }
+
+        await ChangeViewAsync(CaseView.All, coversChart ? _appliedRange : Last24Hours, Telemetry.Triggers.ChartFilter);
+    }
+
     // Started after first render so prerendering doesn't call the API twice
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -179,7 +253,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     // Long closed-case ranges are historical and expensive to page through every minute
     private bool ShouldAutoRefresh()
     {
-        if (!_showClosed)
+        if (!UsesTimeRange)
         {
             return true;
         }
@@ -201,37 +275,37 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private Task ApplyCustomRangeAsync() =>
         ApplyRangeAsync(new TimeRange(Math.Clamp(_customAmount, 1, 999), _customUnit));
 
-    private async Task ApplyRangeAsync(TimeRange range)
+    private Task ApplyRangeAsync(TimeRange range) =>
+        ChangeViewAsync(_view, range, Telemetry.Triggers.RangeChanged);
+
+    private Task SwitchViewAsync(CaseView view) => _view == view
+        ? Task.CompletedTask
+        : ChangeViewAsync(view, _appliedRange, Telemetry.Triggers.TabChanged);
+
+    private async Task ChangeViewAsync(CaseView view, TimeRange range, string trigger)
     {
+        _view = view;
         _appliedRange = range;
         _truncated = false;
-        _cases = [];
-        _knownIds = [];
         _newIds = [];
-        _hasLoaded = false;
-        _lastUpdated = null;
         _error = null;
 
-        await LoadAsync(Telemetry.Triggers.RangeChanged, waitForRunningLoad: true);
-    }
-
-    private async Task SwitchViewAsync(bool showClosed)
-    {
-        if (_showClosed == showClosed)
+        // The charts already hold the last 24 hours of open + closed cases, so show those while the fresh load runs
+        if (view == CaseView.All && range == Last24Hours && _last24Hours.Count > 0)
         {
-            return;
+            _cases = _last24Hours.OrderByDescending(c => c.CreatedAt).ToArray();
+            _knownIds = _cases.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+            _hasLoaded = true;
+        }
+        else
+        {
+            _cases = [];
+            _knownIds = [];
+            _hasLoaded = false;
+            _lastUpdated = null;
         }
 
-        _showClosed = showClosed;
-        _truncated = false;
-        _cases = [];
-        _knownIds = [];
-        _newIds = [];
-        _hasLoaded = false;
-        _lastUpdated = null;
-        _error = null;
-
-        await LoadAsync(Telemetry.Triggers.TabChanged, waitForRunningLoad: true);
+        await LoadAsync(trigger, waitForRunningLoad: true);
     }
 
     private async Task LoadAsync(string trigger, bool waitForRunningLoad = false)
@@ -246,7 +320,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             return;
         }
 
-        var showClosed = _showClosed;
+        var view = _view;
         var range = _appliedRange;
         var stopwatch = Stopwatch.StartNew();
         try
@@ -255,17 +329,16 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             await InvokeAsync(StateHasChanged);
 
             var now = DateTimeOffset.UtcNow;
-            var createdAfter = showClosed ? range.StartFrom(now) : now - OpenLookback;
-            var maxResults = showClosed ? ClosedMaxResults : OpenMaxResults;
-            var cases = await SecOpsClient.GetCasesAsync(showClosed, createdAfter, maxResults, _cts.Token);
+            var createdAfter = view == CaseView.Open ? now - OpenLookback : range.StartFrom(now);
+            var (cases, truncated) = await FetchCasesAsync(view, createdAfter);
 
             // The user switched tabs or ranges while this request was running
-            if (showClosed != _showClosed || range != _appliedRange)
+            if (view != _view || range != _appliedRange)
             {
                 return;
             }
 
-            _truncated = cases.Count >= maxResults;
+            _truncated = truncated;
 
             TrackNewCases(cases);
             _cases = cases;
@@ -273,7 +346,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             _error = null;
             _hasLoaded = true;
 
-            await LoadHourlyActivityAsync(cases, showClosed, range, now);
+            await LoadHourlyActivityAsync(cases, view, range, now);
 
             var caseCount = _cases.Count;
             var durationMs = stopwatch.ElapsedMilliseconds;
@@ -299,20 +372,49 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         await InvokeAsync(StateHasChanged);
     }
 
-    // Both charts always cover open + closed cases created in the last 24 hours, whichever tab is showing
-    private async Task LoadHourlyActivityAsync(IReadOnlyList<SecOpsCase> loaded, bool showClosed, TimeRange range, DateTimeOffset now)
+    // All runs the open and closed searches one after the other, because the API key lookup may share a scoped DbContext
+    private async Task<(IReadOnlyList<SecOpsCase> Cases, bool Truncated)> FetchCasesAsync(CaseView view, DateTimeOffset createdAfter)
+    {
+        if (view != CaseView.All)
+        {
+            var closed = view == CaseView.Closed;
+            var maxResults = closed ? ClosedMaxResults : OpenMaxResults;
+            var single = await SecOpsClient.GetCasesAsync(closed, createdAfter, maxResults, _cts.Token);
+            return (single, single.Count >= maxResults);
+        }
+
+        var openCases = await SecOpsClient.GetCasesAsync(false, createdAfter, ClosedMaxResults, _cts.Token);
+        var closedCases = await SecOpsClient.GetCasesAsync(true, createdAfter, ClosedMaxResults, _cts.Token);
+        var merged = openCases.Concat(closedCases)
+            .DistinctBy(c => c.Id, StringComparer.Ordinal)
+            .OrderByDescending(c => c.CreatedAt)
+            .ToArray();
+
+        return (merged, openCases.Count >= ClosedMaxResults || closedCases.Count >= ClosedMaxResults);
+    }
+
+    // Both charts always cover open + closed cases created in the last 24 hours, whichever tab is showing.
+    // When the table already holds that data, it's reused instead of calling the API again.
+    private async Task LoadHourlyActivityAsync(IReadOnlyList<SecOpsCase> loaded, CaseView view, TimeRange range, DateTimeOffset now)
     {
         var since = now.AddHours(-24);
+        var isLast24Hours = range == Last24Hours;
         var stopwatch = Stopwatch.StartNew();
         try
         {
-            IEnumerable<SecOpsCase> open = showClosed
-                ? await SecOpsClient.GetCasesAsync(false, since, ClosedMaxResults, _cts.Token)
-                : loaded;
+            IEnumerable<SecOpsCase> open = (view, isLast24Hours) switch
+            {
+                (CaseView.Open, _) => loaded,
+                (CaseView.All, true) => loaded.Where(c => !c.IsClosed),
+                _ => await SecOpsClient.GetCasesAsync(false, since, ClosedMaxResults, _cts.Token)
+            };
 
-            IEnumerable<SecOpsCase> closed = showClosed && range == new TimeRange(24, RangeUnit.Hours)
-                ? loaded
-                : await SecOpsClient.GetCasesAsync(true, since, ClosedMaxResults, _cts.Token);
+            IEnumerable<SecOpsCase> closed = (view, isLast24Hours) switch
+            {
+                (CaseView.Closed, true) => loaded,
+                (CaseView.All, true) => loaded.Where(c => c.IsClosed),
+                _ => await SecOpsClient.GetCasesAsync(true, since, ClosedMaxResults, _cts.Token)
+            };
 
             _hourly = HourlyCasesChart.Build(open, closed, now);
             _last24Hours = open.Concat(closed)
@@ -406,7 +508,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     }
 
     // Aging thresholds for the Time Since Open color; closed cases stay neutral
-    private string AgeClass(SecOpsCase item) => _showClosed
+    private static string AgeClass(SecOpsCase item) => item.IsClosed
         ? "age--closed"
         : TimeOpen(item) switch
         {
@@ -478,6 +580,20 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         "Low" => "prio--low",
         "Informative" => "prio--info",
         _ => "prio--unknown"
+    };
+
+    private static string ViewLabel(CaseView view) => view switch
+    {
+        CaseView.Closed => "Closed",
+        CaseView.All => "All",
+        _ => "Open"
+    };
+
+    private static string ViewIcon(CaseView view) => view switch
+    {
+        CaseView.Closed => Icons.Material.Outlined.Inventory2,
+        CaseView.All => Icons.Material.Outlined.AllInbox,
+        _ => Icons.Material.Outlined.FolderOpen
     };
 
     private static int PriorityRank(string priority) => priority switch

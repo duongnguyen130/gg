@@ -15,16 +15,14 @@
         <div class="cases-page">
             <div class="cases-toolbar">
                 <div class="view-tabs" role="tablist">
-                    <button type="button" role="tab" aria-selected="@(!_showClosed)"
-                            class="view-tab @(!_showClosed ? "view-tab--active" : null)" @onclick="() => SwitchViewAsync(false)">
-                        <MudIcon Icon="@Icons.Material.Outlined.FolderOpen" Size="Size.Small" />
-                        Open
-                    </button>
-                    <button type="button" role="tab" aria-selected="@_showClosed"
-                            class="view-tab @(_showClosed ? "view-tab--active" : null)" @onclick="() => SwitchViewAsync(true)">
-                        <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" />
-                        Closed
-                    </button>
+                    @foreach (var view in Views)
+                    {
+                        <button type="button" role="tab" aria-selected="@(_view == view)"
+                                class="view-tab @(_view == view ? "view-tab--active" : null)" @onclick="() => SwitchViewAsync(view)">
+                            <MudIcon Icon="@ViewIcon(view)" Size="Size.Small" />
+                            @ViewLabel(view)
+                        </button>
+                    }
                 </div>
                 <div class="live-pill @(_error is null ? "live-pill--ok" : "live-pill--error")">
                     <span class="live-dot"></span>
@@ -47,7 +45,7 @@
 
             <div class="stat-grid">
                 <button type="button" class="stat-card @(_priorityFilter is null ? "stat-card--active" : null)" @onclick="() => SetPriorityFilter(null)">
-                    <span class="stat-label">@(_showClosed ? "Closed cases" : "Open cases")</span>
+                    <span class="stat-label">@CountLabel</span>
                     <span class="stat-value">@_cases.Count</span>
                 </button>
                 <button type="button" class="stat-card stat-card--critical @(_priorityFilter == "Critical" ? "stat-card--active" : null)" @onclick="@(() => SetPriorityFilter("Critical"))">
@@ -64,7 +62,7 @@
                 </div>
             </div>
 
-            @if (_showClosed)
+            @if (UsesTimeRange)
             {
                 <div class="range-bar">
                     <MudIcon Icon="@Icons.Material.Outlined.DateRange" Size="Size.Small" Class="range-icon" />
@@ -100,7 +98,7 @@
 
             <div class="filter-bar">
                 <MudTextField T="string" @bind-Value="_search" Immediate="true" Clearable="true"
-                              Placeholder="@(_showClosed ? "Search closed cases by ID, name or assignee" : "Search by case ID, name or assignee")"
+                              Placeholder="@SearchPlaceholder"
                               Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                               Variant="Variant.Outlined" Margin="Margin.Dense" Class="search-box" />
                 <div class="priority-filters">
@@ -112,6 +110,14 @@
                         </button>
                     }
                 </div>
+                @if (_hourFilter is not null)
+                {
+                    <button type="button" class="active-filter" title="Clear the hour filter" @onclick="ClearHourFilter">
+                        <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                        <span>Created @_hourFilter.Label</span>
+                        <MudIcon Icon="@Icons.Material.Filled.Close" Size="Size.Small" />
+                    </button>
+                }
             </div>
 
             @if (_truncated)
@@ -132,7 +138,11 @@
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Title">Case Name</MudTableSortLabel></MudTh>
                         <MudTh Class="col-center"><MudTableSortLabel T="SecOpsCase" SortBy="c => c.AlertCount ?? -1">Alerts</MudTableSortLabel></MudTh>
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Assignee">Assignee</MudTableSortLabel></MudTh>
-                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => TimeOpen(c)">@(_showClosed ? "Time Open" : "Time Since Open")</MudTableSortLabel></MudTh>
+                        @if (_view == CaseView.All)
+                        {
+                            <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.IsClosed">Status</MudTableSortLabel></MudTh>
+                        }
+                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => TimeOpen(c)">@TimeColumnLabel</MudTableSortLabel></MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd DataLabel="Created">
@@ -162,7 +172,13 @@
                                 <span>@context.Assignee</span>
                             </div>
                         </MudTd>
-                        <MudTd DataLabel="@(_showClosed ? "Time Open" : "Time Since Open")">
+                        @if (_view == CaseView.All)
+                        {
+                            <MudTd DataLabel="Status">
+                                <span class="status @(context.IsClosed ? "status--closed" : "status--open")">@(context.IsClosed ? "Closed" : "Open")</span>
+                            </MudTd>
+                        }
+                        <MudTd DataLabel="@TimeColumnLabel">
                             <span class="age @AgeClass(context)">
                                 <MudIcon Icon="@Icons.Material.Outlined.Timer" Size="Size.Small" />
                                 @FormatTimeOpen(context)
@@ -179,9 +195,10 @@
             </div>
 
             <div class="insights-grid">
-                <HourlyCasesChart Buckets="_hourly" Loading="_activityLoading" Error="@_activityError" />
+                <HourlyCasesChart Buckets="_hourly" Loading="_activityLoading" Error="@_activityError"
+                                  Selected="_hourFilter" OnSelect="OnHourRangeSelectAsync" />
                 <PriorityBreakdownChart Title="Last 24 Hours Cases by Priority"
-                                        Slices="PrioritySlices" Selected="@_priorityFilter" OnSelect="SetPriorityFilter" />
+                                        Slices="PrioritySlices" Selected="@_priorityFilter" OnSelect="OnPriorityChartSelectAsync" />
             </div>
         </div>
     </MudContainer>

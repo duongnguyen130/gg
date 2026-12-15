@@ -6,7 +6,11 @@ using WebApp.Data.ApiKeys;
 
 namespace WebApp.Data.GoogleSecOpsCases;
 
-public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? CreatedAt, DateTimeOffset? ClosedAt, string Assignee, string Priority, int? AlertCount);
+public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? CreatedAt, DateTimeOffset? ClosedAt, string Assignee, string Priority, int? AlertCount)
+{
+    /// <summary>True when the case came back from a closed-case search.</summary>
+    public bool IsClosed { get; init; }
+}
 
 public interface IGoogleSecOpsClient
 {
@@ -53,7 +57,7 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
             using var document = await PostAsync<JsonDocument>(CaseSearchPath, body, cancellationToken).ConfigureAwait(false);
             var pageCases = ParseCases(document.RootElement);
 
-            var added = pageCases.Count(c => results.TryAdd(c.Id, c));
+            var added = pageCases.Count(c => results.TryAdd(c.Id, c with { IsClosed = closed }));
             if (pageCases.Count < SearchPageSize || added == 0)
             {
                 break;

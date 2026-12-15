@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using WebApp.Data.GoogleSecOpsCases;
 
 namespace WebApp.Components.Pages.GoogleSecOpsCases;
@@ -9,6 +10,16 @@ public sealed record HourBucket(DateTimeOffset Start, int Open, int Closed)
     public int Total => Open + Closed;
 }
 
+/// <summary>A block of whole hours picked on the chart. End is exclusive.</summary>
+public sealed record HourWindow(DateTimeOffset Start, DateTimeOffset End)
+{
+    public bool Contains(DateTimeOffset? createdAt) => createdAt >= Start && createdAt < End;
+
+    public string Label => Start.Date == End.AddTicks(-1).Date
+        ? string.Create(CultureInfo.InvariantCulture, $"{Start:MMM d, HH:mm}–{End:HH:mm}")
+        : string.Create(CultureInfo.InvariantCulture, $"{Start:MMM d, HH:mm} – {End:MMM d, HH:mm}");
+}
+
 public partial class HourlyCasesChart
 {
     private static readonly int[] NiceStepMultipliers = [1, 2, 5, 10];
@@ -16,8 +27,12 @@ public partial class HourlyCasesChart
     [Parameter] public IReadOnlyList<HourBucket> Buckets { get; set; } = [];
     [Parameter] public bool Loading { get; set; }
     [Parameter] public string? Error { get; set; }
+    [Parameter] public HourWindow? Selected { get; set; }
+    [Parameter] public EventCallback<HourWindow?> OnSelect { get; set; }
 
     private bool _showTable;
+    private int? _dragAnchor;
+    private int? _dragEnd;
 
     private int Peak => Buckets.Count == 0 ? 0 : Buckets.Max(b => b.Total);
     private int PeakIndex => Buckets.ToList().FindLastIndex(b => b.Total == Peak);
@@ -31,6 +46,106 @@ public partial class HourlyCasesChart
         $"Column chart of cases created per hour over the last 24 hours. {Buckets.Sum(b => b.Total)} cases in total, peak of {Peak}.");
 
     private void ToggleView() => _showTable = !_showTable;
+
+    // Index range of the selected window among the current buckets; null when it has scrolled out of the 24 hours
+    private (int First, int Last)? SelectedRange
+    {
+        get
+        {
+            if (Selected is null)
+            {
+                return null;
+            }
+
+            var first = -1;
+            var last = -1;
+            for (var i = 0; i < Buckets.Count; i++)
+            {
+                if (Buckets[i].Start == Selected.Start)
+                {
+                    first = i;
+                }
+                if (Buckets[i].Start.AddHours(1) == Selected.End)
+                {
+                    last = i;
+                }
+            }
+
+            return first >= 0 && last >= first ? (first, last) : null;
+        }
+    }
+
+    private bool IsInSelection(int index) => SelectedRange is { } range && index >= range.First && index <= range.Last;
+
+    private string? SlotState(int index)
+    {
+        if (_dragAnchor is { } anchor && _dragEnd is { } end)
+        {
+            return index >= Math.Min(anchor, end) && index <= Math.Max(anchor, end) ? "slot--selecting" : "slot--dimmed";
+        }
+
+        return Selected is null ? null : IsInSelection(index) ? "slot--selected" : "slot--dimmed";
+    }
+
+    private string? RowState(int index) => IsInSelection(index) ? "row-pick--selected" : null;
+
+    // Press on a column and drag across others to pick a range; Shift+click extends the current selection
+    private void StartDrag(MouseEventArgs e, int index)
+    {
+        if (e.Button != 0)
+        {
+            return;
+        }
+
+        _dragAnchor = e.ShiftKey && SelectedRange is { } range
+            ? (index < range.First ? range.Last : range.First)
+            : index;
+        _dragEnd = index;
+    }
+
+    private void ExtendDrag(int index)
+    {
+        if (_dragAnchor is not null)
+        {
+            _dragEnd = index;
+        }
+    }
+
+    private async Task EndDragAsync(int index)
+    {
+        if (_dragAnchor is not { } anchor)
+        {
+            return;
+        }
+
+        _dragAnchor = null;
+        _dragEnd = null;
+        var first = Math.Min(anchor, index);
+        var last = Math.Max(anchor, index);
+
+        // Clicking the only selected hour again clears the filter
+        if (first == last && SelectedRange == (first, last))
+        {
+            await OnSelect.InvokeAsync(null);
+            return;
+        }
+
+        await OnSelect.InvokeAsync(new HourWindow(Buckets[first].Start, Buckets[last].Start.AddHours(1)));
+    }
+
+    // Releasing the mouse outside the chart still applies the range dragged so far
+    private Task FinishDragAsync() => _dragEnd is { } end ? EndDragAsync(end) : Task.CompletedTask;
+
+    private Task SelectSingleAsync(int index)
+    {
+        _dragAnchor = index;
+        return EndDragAsync(index);
+    }
+
+    private Task OnSlotKeyDownAsync(KeyboardEventArgs e, int index) =>
+        e.Key is "Enter" or " " ? SelectSingleAsync(index) : Task.CompletedTask;
+
+    private Task ClearAsync() => OnSelect.InvokeAsync(null);
 
     // Buckets are local-time hours ending with the current hour
     public static IReadOnlyList<HourBucket> Build(IEnumerable<SecOpsCase> openCases, IEnumerable<SecOpsCase> closedCases, DateTimeOffset now)

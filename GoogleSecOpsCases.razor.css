@@ -292,6 +292,31 @@
     color: var(--mud-palette-primary-text);
 }
 
+/* Hour range picked on the hourly chart; click to clear */
+.active-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.6rem 0.3rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid var(--mud-palette-primary);
+    background: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.active-filter:hover {
+    background: color-mix(in srgb, var(--mud-palette-primary) 24%, transparent);
+}
+
+::deep .active-filter .mud-icon-root {
+    font-size: 1rem;
+}
+
 /* Table */
 /* Table card grows to fill spare height, which pushes the charts to the bottom of the screen */
 .cases-table {
@@ -375,6 +400,26 @@
 .cases-table ::deep .age--aging { --age: var(--mud-palette-warning); }
 .cases-table ::deep .age--stale { --age: var(--mud-palette-error); }
 .cases-table ::deep .age--closed { color: var(--mud-palette-text-secondary); font-weight: 500; }
+
+/* Open / Closed status, shown on the All tab */
+.cases-table ::deep .status {
+    display: inline-block;
+    padding: 0.1rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.cases-table ::deep .status--open {
+    color: var(--mud-palette-text-primary);
+    background: color-mix(in srgb, var(--mud-palette-info) 18%, transparent);
+}
+
+.cases-table ::deep .status--closed {
+    color: var(--mud-palette-text-secondary);
+    background: color-mix(in srgb, var(--mud-palette-text-secondary) 14%, transparent);
+}
 
 .cases-table ::deep .alert-count {
     display: inline-grid;
