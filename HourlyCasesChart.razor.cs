@@ -11,6 +11,8 @@ public sealed record HourBucket(DateTimeOffset Start, int Open, int Closed)
 
 public partial class HourlyCasesChart
 {
+    private static readonly int[] NiceStepMultipliers = [1, 2, 5, 10];
+
     [Parameter] public IReadOnlyList<HourBucket> Buckets { get; set; } = [];
     [Parameter] public bool Loading { get; set; }
     [Parameter] public string? Error { get; set; }
@@ -82,7 +84,7 @@ public partial class HourlyCasesChart
 
         var rawStep = peak / 4.0;
         var magnitude = Math.Pow(10, Math.Floor(Math.Log10(rawStep)));
-        var step = new[] { 1, 2, 5, 10 }.Select(m => m * magnitude).First(s => s >= rawStep);
+        var step = NiceStepMultipliers.Select(m => m * magnitude).First(s => s >= rawStep);
         return (int)(Math.Ceiling(peak / step) * step);
     }
 

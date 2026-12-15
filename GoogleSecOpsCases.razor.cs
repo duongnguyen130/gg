@@ -19,6 +19,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private const string UnassignedLabel = "Unassigned";
 
     private static readonly string?[] PriorityOptions = [null, "Critical", "High", "Medium", "Low", "Informative"];
+    private static readonly char[] NameSeparators = [' ', '.', '_', '-'];
     private static readonly string[] PriorityOrder = ["Critical", "High", "Medium", "Low", "Informative"];
 
     // Validated categorical hues for the dark surface; red is left out so avatars never read as priority
@@ -454,13 +455,13 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         }
 
         var parts = assignee.TrimStart('@')
-            .Split([' ', '.', '_', '-'], StringSplitOptions.RemoveEmptyEntries);
+            .Split(NameSeparators, StringSplitOptions.RemoveEmptyEntries);
 
         return parts.Length switch
         {
             0 => "?",
             1 => parts[0][..Math.Min(2, parts[0].Length)].ToUpperInvariant(),
-            _ => new string([parts[0][0], parts[^1][0]]).ToUpperInvariant()
+            _ => string.Create(CultureInfo.InvariantCulture, $"{parts[0][0]}{parts[^1][0]}").ToUpperInvariant()
         };
     }
 
