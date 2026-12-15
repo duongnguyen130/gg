@@ -6,7 +6,7 @@ using WebApp.Data.ApiKeys;
 
 namespace WebApp.Data.GoogleSecOpsCases;
 
-public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? CreatedAt, string Assignee, string Priority);
+public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? CreatedAt, string Assignee, string Priority, int? AlertCount);
 
 public interface IGoogleSecOpsClient
 {
@@ -103,7 +103,8 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
                 Title: ReadString(item, "title", "name", "displayName") ?? "(untitled)",
                 CreatedAt: ReadCreationTime(item),
                 Assignee: ReadString(item, "assignedUser", "userAssigned", "assignee") is { Length: > 0 } user ? user : "Unassigned",
-                Priority: NormalizePriority(ReadString(item, "priority"))))
+                Priority: NormalizePriority(ReadString(item, "priority")),
+                AlertCount: ReadInt(item, "alertsCount", "alertCount", "numberOfAlerts")))
             .OrderByDescending(c => c.CreatedAt)
             .ToArray();
     }
@@ -129,6 +130,25 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
         "100" or "CRITICAL" => "Critical",
         var other => other
     };
+
+    private static int? ReadInt(JsonElement item, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (FindProperty(item, name) is { } value)
+            {
+                if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number))
+                {
+                    return number;
+                }
+                if (value.ValueKind == JsonValueKind.String && int.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                {
+                    return parsed;
+                }
+            }
+        }
+        return null;
+    }
 
     private static string? ReadString(JsonElement item, params string[] names)
     {

@@ -12,49 +12,120 @@
 
     <MudContainer MaxWidth="MaxWidth.False" Class="py-6">
         @* Page content goes here. *@
-        <div class="cases-toolbar">
-            <div class="cases-status">
-                <span class="live-dot @(_error is null ? "live-dot--ok" : "live-dot--error")"></span>
-                <MudText Typo="Typo.body2" Color="Color.Secondary">@StatusText</MudText>
+        <div class="cases-page">
+            <div class="cases-toolbar">
+                <div class="live-pill @(_error is null ? "live-pill--ok" : "live-pill--error")">
+                    <span class="live-dot"></span>
+                    <span>@(_error is null ? "Live" : "Offline")</span>
+                </div>
+                <span class="cases-status">@StatusText</span>
+                <div class="toolbar-spacer"></div>
+                <MudTooltip Text="Refresh now">
+                    <MudIconButton Icon="@Icons.Material.Filled.Refresh" Disabled="_loading" OnClick="RefreshNowAsync" Class="@(_loading ? "spin" : null)" />
+                </MudTooltip>
             </div>
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_loading" OnClick="RefreshNowAsync">
-                Refresh
-            </MudButton>
-        </div>
 
-        @if (_error is not null)
-        {
-            <MudAlert Severity="Severity.Error" Class="mb-4" Dense="true">
-                Couldn't load cases from Google SecOps: @_error
-            </MudAlert>
-        }
+            @if (_error is not null)
+            {
+                <div class="error-banner">
+                    <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Size="Size.Small" />
+                    <span>Couldn't load cases from Google SecOps: @_error</span>
+                </div>
+            }
 
-        <div class="cases-table">
-            <MudTable T="SecOpsCase" Items="_cases" Loading="_loading" Dense="true" Hover="true" Striped="true" Elevation="1">
-                <HeaderContent>
-                    <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.CreatedAt" InitialDirection="SortDirection.Descending">Created</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Id">Case ID</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Title">Case Name</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Assignee">Assignee</MudTableSortLabel></MudTh>
-                    <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => PriorityRank(c.Priority)">Priority</MudTableSortLabel></MudTh>
-                </HeaderContent>
-                <RowTemplate>
-                    <MudTd DataLabel="Created" Class="col-time">@FormatCreated(context.CreatedAt)</MudTd>
-                    <MudTd DataLabel="Case ID" Class="col-id">
-                        <MudLink Href="@CaseUrl(context.Id)" Target="_blank">@context.Id</MudLink>
-                    </MudTd>
-                    <MudTd DataLabel="Case Name">
-                        <MudLink Href="@CaseUrl(context.Id)" Target="_blank">@context.Title</MudLink>
-                    </MudTd>
-                    <MudTd DataLabel="Assignee">@context.Assignee</MudTd>
-                    <MudTd DataLabel="Priority">
-                        <MudChip T="string" Size="Size.Small" Color="@PriorityColor(context.Priority)">@context.Priority</MudChip>
-                    </MudTd>
-                </RowTemplate>
-                <NoRecordsContent>
-                    <MudText>No open cases.</MudText>
-                </NoRecordsContent>
-            </MudTable>
+            <div class="stat-grid">
+                <button type="button" class="stat-card @(_priorityFilter is null ? "stat-card--active" : null)" @onclick="() => SetPriorityFilter(null)">
+                    <span class="stat-label">Open cases</span>
+                    <span class="stat-value">@_cases.Count</span>
+                </button>
+                <button type="button" class="stat-card stat-card--critical @(_priorityFilter == "Critical" ? "stat-card--active" : null)" @onclick="@(() => SetPriorityFilter("Critical"))">
+                    <span class="stat-label">Critical</span>
+                    <span class="stat-value">@CountByPriority("Critical")</span>
+                </button>
+                <button type="button" class="stat-card stat-card--high @(_priorityFilter == "High" ? "stat-card--active" : null)" @onclick="@(() => SetPriorityFilter("High"))">
+                    <span class="stat-label">High</span>
+                    <span class="stat-value">@CountByPriority("High")</span>
+                </button>
+                <div class="stat-card stat-card--static">
+                    <span class="stat-label">Unassigned</span>
+                    <span class="stat-value">@UnassignedCount</span>
+                </div>
+            </div>
+
+            <div class="filter-bar">
+                <MudTextField T="string" @bind-Value="_search" Immediate="true" Clearable="true"
+                              Placeholder="Search by case ID, name or assignee"
+                              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="search-box" />
+                <div class="priority-filters">
+                    @foreach (var priority in PriorityOptions)
+                    {
+                        <button type="button" class="filter-chip @(_priorityFilter == priority ? "filter-chip--active" : null)"
+                                @onclick="() => SetPriorityFilter(priority)">
+                            @(priority ?? "All")
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div class="cases-table">
+                <MudTable T="SecOpsCase" Items="FilteredCases" Loading="_loading && !_hasLoaded" Dense="true" Hover="true"
+                          Elevation="0" RowClassFunc="RowClass" LoadingProgressColor="Color.Primary">
+                    <HeaderContent>
+                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.CreatedAt" InitialDirection="SortDirection.Descending">Created</MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => TimeOpen(c.CreatedAt)">Time Since Open</MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Id">Case ID</MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Title">Case Name</MudTableSortLabel></MudTh>
+                        <MudTh Class="col-center"><MudTableSortLabel T="SecOpsCase" SortBy="c => c.AlertCount ?? -1">Alerts</MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.Assignee">Assignee</MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => PriorityRank(c.Priority)">Priority</MudTableSortLabel></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Created">
+                            <span class="time-created">@FormatCreated(context.CreatedAt)</span>
+                        </MudTd>
+                        <MudTd DataLabel="Time Since Open">
+                            <span class="age @AgeClass(context.CreatedAt)">
+                                <MudIcon Icon="@Icons.Material.Outlined.Timer" Size="Size.Small" />
+                                @FormatTimeOpen(context.CreatedAt)
+                            </span>
+                        </MudTd>
+                        <MudTd DataLabel="Case ID">
+                            <a class="case-id" href="@CaseUrl(context.Id)" target="_blank" rel="noopener noreferrer">#@context.Id</a>
+                        </MudTd>
+                        <MudTd DataLabel="Case Name">
+                            <a class="case-title" href="@CaseUrl(context.Id)" target="_blank" rel="noopener noreferrer">
+                                @context.Title
+                                <MudIcon Icon="@Icons.Material.Filled.OpenInNew" Size="Size.Small" Class="open-icon" />
+                            </a>
+                            @if (_newIds.Contains(context.Id))
+                            {
+                                <span class="new-badge">NEW</span>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Alerts" Class="col-center">
+                            <span class="alert-count @(context.AlertCount > 1 ? "alert-count--multi" : null)">@FormatAlertCount(context.AlertCount)</span>
+                        </MudTd>
+                        <MudTd DataLabel="Assignee">
+                            <div class="assignee @(IsUnassigned(context.Assignee) ? "assignee--none" : null)">
+                                <span class="avatar">@Initials(context.Assignee)</span>
+                                <span>@context.Assignee</span>
+                            </div>
+                        </MudTd>
+                        <MudTd DataLabel="Priority">
+                            <span class="prio @PriorityClass(context.Priority)">
+                                <span class="prio-dot"></span>@context.Priority
+                            </span>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <div class="empty-state">
+                            <MudIcon Icon="@Icons.Material.Filled.TaskAlt" Size="Size.Large" />
+                            <span>@(_cases.Count == 0 ? "No open cases." : "No cases match your filters.")</span>
+                        </div>
+                    </NoRecordsContent>
+                </MudTable>
+            </div>
         </div>
     </MudContainer>
 </WebApp.Components.Shared.Telemetry.TelemetryErrorBoundary>

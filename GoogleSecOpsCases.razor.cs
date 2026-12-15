@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
-using MudBlazor;
 using WebApp.Data.GoogleSecOpsCases;
 using Telemetry = WebApp.Data.GoogleSecOpsCases.GoogleSecOpsCasesTelemetry;
 
@@ -14,6 +13,9 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private static readonly TimeSpan Lookback = TimeSpan.FromDays(30);
     private const int PageSize = 100;
     private const string CaseUrlTemplate = "https://caftb-secops.backstory.chronicle.security/cases/{0}/overview";
+    private const string UnassignedLabel = "Unassigned";
+
+    private static readonly string?[] PriorityOptions = [null, "Critical", "High", "Medium", "Low", "Informative"];
 
     [Inject] private IGoogleSecOpsClient SecOpsClient { get; set; } = default!;
     [Inject] private ILogger<GoogleSecOpsCases> Logger { get; set; } = default!;
@@ -23,16 +25,52 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private PeriodicTimer? _timer;
 
     private IReadOnlyList<SecOpsCase> _cases = [];
+    private HashSet<string> _knownIds = [];
+    private HashSet<string> _newIds = [];
+    private bool _hasLoaded;
     private bool _loading = true;
     private string? _error;
     private DateTimeOffset? _lastUpdated;
+
+    private string? _search;
+    private string? _priorityFilter;
 
     private string StatusText => _lastUpdated switch
     {
         null when _error is not null => "Not loaded · Retrying every minute",
         null => "Loading…",
-        var updated => $"{_cases.Count} open cases · Updated {updated.Value.ToLocalTime():HH:mm:ss} · Refreshes every minute"
+        var updated => $"Updated {FormatRelative(updated)} · Refreshes every minute"
     };
+
+    private IEnumerable<SecOpsCase> FilteredCases
+    {
+        get
+        {
+            IEnumerable<SecOpsCase> query = _cases;
+
+            if (_priorityFilter is not null)
+            {
+                query = query.Where(c => c.Priority == _priorityFilter);
+            }
+
+            if (!string.IsNullOrWhiteSpace(_search))
+            {
+                var term = _search.Trim();
+                query = query.Where(c =>
+                    c.Id.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    c.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    c.Assignee.Contains(term, StringComparison.OrdinalIgnoreCase));
+            }
+
+            return query;
+        }
+    }
+
+    private int UnassignedCount => _cases.Count(c => IsUnassigned(c.Assignee));
+
+    private int CountByPriority(string priority) => _cases.Count(c => c.Priority == priority);
+
+    private void SetPriorityFilter(string? priority) => _priorityFilter = priority;
 
     // Started after first render so prerendering doesn't call the API twice
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -77,9 +115,12 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             _loading = true;
             await InvokeAsync(StateHasChanged);
 
-            _cases = await SecOpsClient.GetOpenCasesAsync(Lookback, PageSize, _cts.Token);
+            var cases = await SecOpsClient.GetOpenCasesAsync(Lookback, PageSize, _cts.Token);
+            TrackNewCases(cases);
+            _cases = cases;
             _lastUpdated = DateTimeOffset.Now;
             _error = null;
+            _hasLoaded = true;
 
             var caseCount = _cases.Count;
             var durationMs = stopwatch.ElapsedMilliseconds;
@@ -105,6 +146,17 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         await InvokeAsync(StateHasChanged);
     }
 
+    // Cases that appear after the first load get a NEW badge until the next refresh
+    private void TrackNewCases(IReadOnlyList<SecOpsCase> cases)
+    {
+        var ids = cases.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        _newIds = _hasLoaded ? ids.Except(_knownIds).ToHashSet(StringComparer.Ordinal) : [];
+        _knownIds = ids;
+    }
+
+    private string RowClass(SecOpsCase item, int rowNumber) =>
+        _newIds.Contains(item.Id) ? $"case-row {PriorityClass(item.Priority)} case-row--new" : $"case-row {PriorityClass(item.Priority)}";
+
     [LoggerMessage(EventId = Telemetry.Events.RefreshSkippedId, EventName = Telemetry.Events.RefreshSkipped, Level = LogLevel.Debug,
         Message = "Skipped {Trigger} load in {Area}; a load is already running")]
     private static partial void LogRefreshSkipped(ILogger logger, string trigger, string area);
@@ -123,13 +175,83 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private static string FormatCreated(DateTimeOffset? createdAt) =>
         createdAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "-";
 
-    private static Color PriorityColor(string priority) => priority switch
+    private static string FormatRelative(DateTimeOffset? timestamp)
     {
-        "Critical" => Color.Error,
-        "High" => Color.Warning,
-        "Medium" => Color.Info,
-        "Low" => Color.Success,
-        _ => Color.Default
+        if (timestamp is null)
+        {
+            return "-";
+        }
+
+        var elapsed = DateTimeOffset.UtcNow - timestamp.Value;
+        return elapsed switch
+        {
+            { TotalMinutes: < 1 } => "just now",
+            { TotalHours: < 1 } => string.Create(CultureInfo.InvariantCulture, $"{(int)elapsed.TotalMinutes}m ago"),
+            { TotalDays: < 1 } => string.Create(CultureInfo.InvariantCulture, $"{(int)elapsed.TotalHours}h ago"),
+            _ => string.Create(CultureInfo.InvariantCulture, $"{(int)elapsed.TotalDays}d ago")
+        };
+    }
+
+    private static TimeSpan TimeOpen(DateTimeOffset? createdAt) =>
+        createdAt is null ? TimeSpan.Zero : DateTimeOffset.UtcNow - createdAt.Value;
+
+    private static string FormatTimeOpen(DateTimeOffset? createdAt)
+    {
+        if (createdAt is null)
+        {
+            return "-";
+        }
+
+        var open = TimeOpen(createdAt);
+        return open switch
+        {
+            { TotalMinutes: < 1 } => "< 1m",
+            { TotalHours: < 1 } => string.Create(CultureInfo.InvariantCulture, $"{open.Minutes}m"),
+            { TotalDays: < 1 } => string.Create(CultureInfo.InvariantCulture, $"{open.Hours}h {open.Minutes}m"),
+            _ => string.Create(CultureInfo.InvariantCulture, $"{(int)open.TotalDays}d {open.Hours}h")
+        };
+    }
+
+    // Aging thresholds for the Time Since Open color
+    private static string AgeClass(DateTimeOffset? createdAt) => TimeOpen(createdAt) switch
+    {
+        { TotalHours: >= 72 } => "age--stale",
+        { TotalHours: >= 24 } => "age--aging",
+        _ => "age--fresh"
+    };
+
+    private static string FormatAlertCount(int? alertCount) =>
+        alertCount?.ToString(CultureInfo.InvariantCulture) ?? "-";
+
+    private static bool IsUnassigned(string assignee) =>
+        string.Equals(assignee, UnassignedLabel, StringComparison.OrdinalIgnoreCase);
+
+    private static string Initials(string assignee)
+    {
+        if (IsUnassigned(assignee))
+        {
+            return "?";
+        }
+
+        var parts = assignee.TrimStart('@')
+            .Split([' ', '.', '_', '-'], StringSplitOptions.RemoveEmptyEntries);
+
+        return parts.Length switch
+        {
+            0 => "?",
+            1 => parts[0][..Math.Min(2, parts[0].Length)].ToUpperInvariant(),
+            _ => new string([parts[0][0], parts[^1][0]]).ToUpperInvariant()
+        };
+    }
+
+    private static string PriorityClass(string priority) => priority switch
+    {
+        "Critical" => "prio--critical",
+        "High" => "prio--high",
+        "Medium" => "prio--medium",
+        "Low" => "prio--low",
+        "Informative" => "prio--info",
+        _ => "prio--unknown"
     };
 
     private static int PriorityRank(string priority) => priority switch
