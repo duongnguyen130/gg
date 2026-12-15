@@ -17,7 +17,7 @@
                 <div class="view-tabs" role="tablist">
                     @foreach (var view in Views)
                     {
-                        <button type="button" role="tab" aria-selected="@(_view == view)"
+                        <button type="button" role="tab" aria-selected="@(_view == view)" title="@ViewTooltip(view)"
                                 class="view-tab @(_view == view ? "view-tab--active" : null)" @onclick="() => SwitchViewAsync(view)">
                             <MudIcon Icon="@ViewIcon(view)" Size="Size.Small" />
                             @ViewLabel(view)

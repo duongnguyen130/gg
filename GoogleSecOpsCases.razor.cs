@@ -46,9 +46,16 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
 
     private static readonly TimeRange Last24Hours = new(24, RangeUnit.Hours);
 
-    private static readonly CaseView[] Views = [CaseView.Open, CaseView.Closed, CaseView.All];
+    private static readonly CaseView[] Views = [CaseView.Open, CaseView.OpenNonSimulated, CaseView.Closed, CaseView.All];
 
-    private enum CaseView { Open, Closed, All }
+    // OpenNonSimulated: the Open list minus cases tagged "Simulated Case"
+    private enum CaseView { Open, OpenNonSimulated, Closed, All }
+
+    private const string SimulatedTag = "Simulated Case";
+
+    private static bool IsOpenView(CaseView view) => view is CaseView.Open or CaseView.OpenNonSimulated;
+
+    private static bool IsSimulated(SecOpsCase item) => item.Tags.Contains(SimulatedTag, StringComparer.OrdinalIgnoreCase);
 
     private enum RangeUnit { Hours, Days, Weeks, Months, Years }
 
@@ -148,12 +155,13 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     {
         (0, CaseView.Closed) => $"No closed cases in {_appliedRange.Label}.",
         (0, CaseView.All) => $"No cases in {_appliedRange.Label}.",
+        (0, CaseView.OpenNonSimulated) => "No open cases without the Simulated Case tag.",
         (0, _) => "No open cases.",
         _ => "No cases match your filters."
     };
 
     // Open shows every open case from the last 30 days; Closed and All use the time range picker
-    private bool UsesTimeRange => _view != CaseView.Open;
+    private bool UsesTimeRange => !IsOpenView(_view);
 
     private string CountLabel => _view switch
     {
@@ -169,7 +177,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
         _ => "Search by case ID, name or assignee"
     };
 
-    private string TimeColumnLabel => _view == CaseView.Open ? "Time Since Open" : "Time Open";
+    private string TimeColumnLabel => IsOpenView(_view) ? "Time Since Open" : "Time Open";
 
     private IEnumerable<SecOpsCase> FilteredCases
     {
@@ -479,8 +487,8 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             await InvokeAsync(StateHasChanged);
 
             var now = DateTimeOffset.UtcNow;
-            var createdAfter = view == CaseView.Open ? now - OpenLookback : range.StartFrom(now);
-            var createdBefore = view == CaseView.Open ? (DateTimeOffset?)null : range.To;
+            var createdAfter = IsOpenView(view) ? now - OpenLookback : range.StartFrom(now);
+            var createdBefore = IsOpenView(view) ? (DateTimeOffset?)null : range.To;
             var (cases, truncated) = await FetchCasesAsync(view, createdAfter, createdBefore);
 
             // The user switched tabs or ranges while this request was running
@@ -531,7 +539,8 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
             var closed = view == CaseView.Closed;
             var maxResults = closed ? ClosedMaxResults : OpenMaxResults;
             var single = await SecOpsClient.GetCasesAsync(closed, createdAfter, maxResults, _cts.Token, createdBefore);
-            return (single, single.Count >= maxResults);
+            var shown = view == CaseView.OpenNonSimulated ? single.Where(c => !IsSimulated(c)).ToArray() : single;
+            return (shown, single.Count >= maxResults);
         }
 
         var openCases = await SecOpsClient.GetCasesAsync(false, createdAfter, ClosedMaxResults, _cts.Token, createdBefore);
@@ -757,13 +766,18 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     {
         CaseView.Closed => "Closed",
         CaseView.All => "All",
+        CaseView.OpenNonSimulated => "Open (Non-Simulated)",
         _ => "Open"
     };
+
+    private static string? ViewTooltip(CaseView view) =>
+        view == CaseView.OpenNonSimulated ? "Open cases without the \"Simulated Case\" tag" : null;
 
     private static string ViewIcon(CaseView view) => view switch
     {
         CaseView.Closed => Icons.Material.Outlined.Inventory2,
         CaseView.All => Icons.Material.Outlined.AllInbox,
+        CaseView.OpenNonSimulated => Icons.Material.Outlined.FilterAltOff,
         _ => Icons.Material.Outlined.FolderOpen
     };
 
