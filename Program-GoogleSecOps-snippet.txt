@@ -1,0 +1,6 @@
+// 1) Add at the top of Program.cs with the other usings:
+using WebApp.Data.GoogleSecOpsCases;
+
+// 2) Add below the BitSight client registration, before "var app = builder.Build();":
+builder.Services.AddHttpClient<IGoogleSecOpsClient, GoogleSecOpsClient>(client =>
+    client.BaseAddress = new Uri("https://caftb-secops.backstory.chronicle.security/"));
