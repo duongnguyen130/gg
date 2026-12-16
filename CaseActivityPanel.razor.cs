@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
@@ -19,8 +20,8 @@ public partial class CaseActivityPanel : IDisposable
     [Parameter] public string? CaseUrl { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
 
-    // Null when the app has no auth state; comments are then posted without a name prefix
-    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+    [Inject] private AuthenticationStateProvider AuthenticationStateProvider { get; set; } = default!;
+    [Inject] private WebApp.Services.ActiveDirectoryService ActiveDirectoryService { get; set; } = default!;
 
     private const int MaxCommentLength = 4000;
     private string _comment = string.Empty;
@@ -168,8 +169,10 @@ public partial class CaseActivityPanel : IDisposable
         try
         {
             // SecOps records the API key's user as the author, so the dashboard user's name goes in the text
-            var userName = AuthState is null ? null : (await AuthState).User.Identity?.Name;
-            var body = string.IsNullOrWhiteSpace(userName) ? text : $"[{userName}] {text}";
+            var claimId = await GetCurrentUserClaimIdAsync();
+            var userName = await GetCurrentUserDisplayNameAsync(claimId);
+            var createdBy = string.IsNullOrWhiteSpace(userName) ? claimId : userName;
+            var body = $"{createdBy} added comment: {text}";
 
             await SecOpsClient.AddCaseCommentAsync(caseId, body);
             if (caseId != _loadedCaseId)
@@ -194,6 +197,54 @@ public partial class CaseActivityPanel : IDisposable
         {
             _posting = false;
         }
+    }
+
+    // Stable account ID, e.g. FTB\account. Falls back to "unknown".
+    private async Task<string> GetCurrentUserClaimIdAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        var claimId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? user.FindFirst("sub")?.Value
+            ?? user.FindFirst("oid")?.Value
+            ?? user.Identity?.Name;
+
+        return string.IsNullOrWhiteSpace(claimId) ? "unknown" : claimId.Trim();
+    }
+
+    // AD display name, falling back to the name claims. AD's "Last, First" is shown as "First Last".
+    private async Task<string?> GetCurrentUserDisplayNameAsync(string claimId)
+    {
+        var activeDirectoryName = ResolveActiveDirectoryUserName(claimId);
+        if (!string.IsNullOrWhiteSpace(activeDirectoryName))
+        {
+            return ToFirstLast(activeDirectoryName.Trim());
+        }
+
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        var displayName = user.FindFirst(ClaimTypes.Name)?.Value
+            ?? user.FindFirst("name")?.Value
+            ?? user.Identity?.Name;
+
+        return string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim();
+    }
+
+    private string? ResolveActiveDirectoryUserName(string claimId)
+    {
+        if (string.IsNullOrWhiteSpace(claimId) || !OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        return ActiveDirectoryService.GetNameFromUserId(claimId);
+    }
+
+    // "Duong, Nguyen" -> "Nguyen Duong"; anything else is left as is
+    private static string ToFirstLast(string name)
+    {
+        var parts = name.Split(',', 2, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 2 ? $"{parts[1]} {parts[0]}" : name;
     }
 
     private static string KindLabel(int kind) => kind switch
