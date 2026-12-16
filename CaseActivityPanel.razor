@@ -12,7 +12,7 @@
 
         <div class="activity-filters">
             <button type="button" class="activity-chip @(!_showAll ? "activity-chip--active" : null)" @onclick="() => _showAll = false">
-                Closure &amp; assignment
+                Comments, closure &amp; assignment
             </button>
             <button type="button" class="activity-chip @(_showAll ? "activity-chip--active" : null)" @onclick="() => _showAll = true">
                 All activity
@@ -35,7 +35,7 @@
             }
             else if (!Visible.Any())
             {
-                <div class="activity-message">@(_showAll ? "No activity on this case yet." : "No closure or assignment activity yet.")</div>
+                <div class="activity-message">@(_showAll ? "No activity on this case yet." : "No comments, closure or assignment activity yet.")</div>
             }
             else
             {

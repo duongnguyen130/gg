@@ -40,7 +40,7 @@ public partial class CaseActivityPanel : IDisposable
     // Entries with no description (e.g. bare playbook steps) carry nothing to read, so they're hidden
     private IEnumerable<CaseActivity> Visible => _activities
         .Where(a => !string.IsNullOrWhiteSpace(a.Description))
-        .Where(a => _showAll || a.Kind is AssignedKind or ClosedKind);
+        .Where(a => _showAll || a.Kind is AssignedKind or ClosedKind or CommentKind);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -182,7 +182,6 @@ public partial class CaseActivityPanel : IDisposable
 
             _comment = string.Empty;
             _posted = true;
-            _showAll = true; // comments aren't closure/assignment entries, so switch to where they show
             await ReloadAsync();
         }
         catch (HttpRequestException ex)
@@ -227,7 +226,12 @@ public partial class CaseActivityPanel : IDisposable
             ?? user.FindFirst("name")?.Value
             ?? user.Identity?.Name;
 
-        return string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim();
+        // A plain login (FTB\\S5405) has no name to tidy, so it's left alone
+        if (string.IsNullOrWhiteSpace(displayName) || displayName.Contains('\\', StringComparison.Ordinal))
+        {
+            return null;
+        }
+        return ToFirstLast(displayName.Trim());
     }
 
     private string? ResolveActiveDirectoryUserName(string claimId)
@@ -240,21 +244,21 @@ public partial class CaseActivityPanel : IDisposable
         return ActiveDirectoryService.GetNameFromUserId(claimId);
     }
 
-    // AD gives "Duong, Nguyen@FTB" -> "Nguyen Duong". The "@FTB" domain tag is dropped.
-    private static string ToFirstLast(string name)
+    // Names can come back as "Duong, Nguyen@FTB", "Nguyen@FTB Duong" or "Duong, Nguyen".
+    // The "@FTB" tag is dropped and "Last, First" is flipped, so all of them read "Nguyen Duong".
+    internal static string ToFirstLast(string name)
     {
-        var parts = name.Split(',', 2, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Select(StripDomain)
-            .Where(p => p.Length > 0)
-            .ToArray();
-        return parts.Length == 2 ? $"{parts[1]} {parts[0]}" : StripDomain(name);
+        var cleaned = DomainTag().Replace(name, string.Empty);
+        var parts = cleaned.Split(',', 2, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var result = parts.Length == 2 ? $"{parts[1]} {parts[0]}" : cleaned;
+        return MultiSpace().Replace(result, " ").Trim();
     }
 
-    private static string StripDomain(string part)
-    {
-        var at = part.IndexOf('@', StringComparison.Ordinal);
-        return (at >= 0 ? part[..at] : part).Trim();
-    }
+    [System.Text.RegularExpressions.GeneratedRegex(@"@[^\s,]+")]
+    private static partial System.Text.RegularExpressions.Regex DomainTag();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s+")]
+    private static partial System.Text.RegularExpressions.Regex MultiSpace();
 
     private static string KindLabel(int kind) => kind switch
     {
