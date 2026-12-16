@@ -21,6 +21,7 @@ public sealed record CaseActivity(long Id, int Kind, string Description, DateTim
 public interface IGoogleSecOpsClient
 {
     Task<IReadOnlyList<CaseActivity>> GetCaseActivitiesAsync(string caseId, CancellationToken cancellationToken = default);
+    Task AddCaseCommentAsync(string caseId, string comment, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, DateTimeOffset createdAfter, int maxResults, CancellationToken cancellationToken = default, DateTimeOffset? createdBefore = null);
     Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default);
     Task<T> PostAsync<T>(string path, object body, CancellationToken cancellationToken = default);
@@ -113,6 +114,42 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
                 AlertIdentifier: ReadString(item, "alertIdentifier")))
             .OrderByDescending(a => a.CreatedAt)
             .ToArray();
+    }
+
+    public const string CaseCommentsPath = "api/external/v1/cases/comments";
+
+    // Posts a comment to the case wall. The comment is created as the API key's user in SecOps.
+    // If your Swagger "POST cases/comments" model uses different field names, change them here.
+    public async Task AddCaseCommentAsync(string caseId, string comment, CancellationToken cancellationToken = default)
+    {
+        if (!long.TryParse(caseId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
+        {
+            throw new InvalidOperationException($"'{caseId}' is not a numeric case id.");
+        }
+
+        var body = new Dictionary<string, object?>
+        {
+            ["caseId"] = id,
+            ["comment"] = comment,
+        };
+
+        var token = await GetTokenAsync(cancellationToken).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Post, CaseCommentsPath);
+        request.Headers.Add("AppKey", token);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        request.Content = JsonContent.Create(body, options: JsonOptions);
+
+        using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            // Include the API's own message so a 400 (wrong field names) or 403 (key lacks permission) is readable
+            var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (detail.Length > 300)
+            {
+                detail = detail[..300];
+            }
+            throw new HttpRequestException($"HTTP {(int)response.StatusCode} ({response.ReasonPhrase}). {detail}".Trim(), null, response.StatusCode);
+        }
     }
 
     public Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default) =>

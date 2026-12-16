@@ -51,5 +51,38 @@
                 }
             }
         </div>
+
+        <footer class="activity-compose">
+            <textarea class="activity-input"
+                      rows="3"
+                      maxlength="@MaxCommentLength"
+                      placeholder="Add a comment to this case…"
+                      disabled="@_posting"
+                      @bind="_comment"
+                      @bind:event="oninput"
+                      @onkeydown="OnCommentKeyDown"></textarea>
+            <div class="activity-compose-row">
+                @if (_postError is not null)
+                {
+                    <span class="activity-compose-status activity-compose-status--error">Couldn't add comment: @_postError</span>
+                }
+                else if (_posted)
+                {
+                    <span class="activity-compose-status activity-compose-status--ok">Comment added</span>
+                }
+                else
+                {
+                    <span class="activity-compose-status">Ctrl+Enter to send</span>
+                }
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Send"
+                           Disabled="@(_posting || string.IsNullOrWhiteSpace(_comment))"
+                           OnClick="PostCommentAsync">
+                    @(_posting ? "Adding…" : "Add comment")
+                </MudButton>
+            </div>
+        </footer>
     </aside>
 }

@@ -143,3 +143,59 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+/* Comment box, pinned to the bottom of the panel */
+.activity-compose {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem 1.25rem 1rem;
+    border-top: 1px solid var(--mud-palette-lines-default);
+    background: var(--mud-palette-background-gray, rgba(255, 255, 255, 0.03));
+}
+
+.activity-input {
+    width: 100%;
+    min-height: 4.5rem;
+    max-height: 12rem;
+    resize: vertical;
+    padding: 0.55rem 0.7rem;
+    border-radius: 8px;
+    border: 1px solid var(--mud-palette-lines-inputs, var(--mud-palette-lines-default));
+    background: var(--mud-palette-surface);
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    outline: none;
+}
+
+.activity-input:focus {
+    border-color: var(--mud-palette-primary);
+    box-shadow: 0 0 0 1px var(--mud-palette-primary);
+}
+
+.activity-input:disabled {
+    opacity: 0.6;
+}
+
+.activity-compose-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.activity-compose-status {
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.activity-compose-status--ok {
+    color: var(--mud-palette-success);
+}
+
+.activity-compose-status--error {
+    color: var(--mud-palette-error);
+}

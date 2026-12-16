@@ -1,5 +1,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Web;
 using WebApp.Data.GoogleSecOpsCases;
 
 namespace WebApp.Components.Pages.GoogleSecOpsCases;
@@ -16,6 +18,15 @@ public partial class CaseActivityPanel : IDisposable
     [Parameter] public string? CaseUrl { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
 
+    // Null when the app has no auth state; comments are then posted without a name prefix
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private const int MaxCommentLength = 4000;
+    private string _comment = string.Empty;
+    private bool _posting;
+    private bool _posted;
+    private string? _postError;
+
     private IReadOnlyList<CaseActivity> _activities = [];
     private string? _loadedCaseId;
     private bool _loading;
@@ -23,9 +34,10 @@ public partial class CaseActivityPanel : IDisposable
     private string? _error;
     private CancellationTokenSource? _cts;
 
-    private IEnumerable<CaseActivity> Visible => _showAll
-        ? _activities
-        : _activities.Where(a => a.Kind is AssignedKind or ClosedKind);
+    // Entries with no description (e.g. bare playbook steps) carry nothing to read, so they're hidden
+    private IEnumerable<CaseActivity> Visible => _activities
+        .Where(a => !string.IsNullOrWhiteSpace(a.Description))
+        .Where(a => _showAll || a.Kind is AssignedKind or ClosedKind);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -41,6 +53,9 @@ public partial class CaseActivityPanel : IDisposable
             _loadedCaseId = Case.Id;
             _activities = [];
             _showAll = false;
+            _comment = string.Empty;
+            _posted = false;
+            _postError = null;
             await ReloadAsync();
         }
     }
@@ -90,6 +105,57 @@ public partial class CaseActivityPanel : IDisposable
             {
                 _loading = false;
             }
+        }
+    }
+
+    private async Task OnCommentKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && (e.CtrlKey || e.MetaKey))
+        {
+            await PostCommentAsync();
+        }
+    }
+
+    private async Task PostCommentAsync()
+    {
+        var text = _comment.Trim();
+        if (Case is null || _posting || text.Length == 0)
+        {
+            return;
+        }
+
+        var caseId = Case.Id;
+        _posting = true;
+        _posted = false;
+        _postError = null;
+        try
+        {
+            // SecOps records the API key's user as the author, so the dashboard user's name goes in the text
+            var userName = AuthState is null ? null : (await AuthState).User.Identity?.Name;
+            var body = string.IsNullOrWhiteSpace(userName) ? text : $"[{userName}] {text}";
+
+            await SecOpsClient.AddCaseCommentAsync(caseId, body);
+            if (caseId != _loadedCaseId)
+            {
+                return;
+            }
+
+            _comment = string.Empty;
+            _posted = true;
+            _showAll = true; // comments aren't closure/assignment entries, so switch to where they show
+            await ReloadAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            _postError = ex.Message;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _postError = ex.Message;
+        }
+        finally
+        {
+            _posting = false;
         }
     }
 
