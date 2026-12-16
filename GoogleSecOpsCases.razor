@@ -130,11 +130,12 @@
                 {
                     @* Sized by this wrapper: MudSelect's own Class lands on an inner element *@
                     <div class="assignee-filter">
-                        <MudSelect T="string" Value="_assigneeFilter" ValueChanged="SetAssigneeFilter"
-                                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+                        <MudSelect T="string" MultiSelection="true" SelectAll="true" SelectAllText="Select all"
+                                   SelectedValues="_assigneeFilter" SelectedValuesChanged="SetAssigneeFilter"
+                                   MultiSelectionTextFunc="AssigneeFilterText" Placeholder="All assignees"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Clearable="true"
                                    AdornmentIcon="@Icons.Material.Outlined.Person" Adornment="Adornment.Start"
                                    MaxHeight="360">
-                            <MudSelectItem T="string" Value="@AllAssignees">All assignees</MudSelectItem>
                             @foreach (var option in AssigneeOptions)
                             {
                                 <MudSelectItem T="string" Value="@option.Name">@option.Name (@option.Count)</MudSelectItem>

@@ -120,8 +120,8 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private string? _priorityFilter;
     private HourWindow? _hourFilter;
     private bool _unassignedOnly;
-    private const string AllAssignees = "";
-    private string _assigneeFilter = AllAssignees;
+    // Empty = all assignees
+    private HashSet<string> _assigneeFilter = new(StringComparer.OrdinalIgnoreCase);
     private SecOpsCase? _activityCase;
     private string? _tagFilter;
     private bool _truncated;
@@ -199,9 +199,9 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
                 query = query.Where(c => IsUnassigned(c.Assignee));
             }
 
-            if (UsesAssigneeFilter && _assigneeFilter.Length > 0)
+            if (UsesAssigneeFilter && _assigneeFilter.Count > 0)
             {
-                query = query.Where(c => string.Equals(c.Assignee, _assigneeFilter, StringComparison.OrdinalIgnoreCase));
+                query = query.Where(c => _assigneeFilter.Contains(c.Assignee));
             }
 
             if (_hourFilter is { } window)
@@ -272,7 +272,17 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     // Assignee dropdown is on the Closed and All tabs
     private bool UsesAssigneeFilter => _view is CaseView.Closed or CaseView.All;
 
-    private void SetAssigneeFilter(string? assignee) => _assigneeFilter = assignee ?? AllAssignees;
+    private void SetAssigneeFilter(IEnumerable<string?>? assignees) =>
+        _assigneeFilter = new HashSet<string>((assignees ?? []).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+
+    // One name is shown as is; more than one as "3 assignees"
+    private string AssigneeFilterText(List<string?> selected) =>
+        selected.Count switch
+        {
+            0 => string.Empty,
+            1 => selected[0] ?? string.Empty,
+            _ => string.Create(CultureInfo.InvariantCulture, $"{selected.Count} assignees")
+        };
 
     // Everyone with a case in the loaded range, Unassigned first, then A-Z, each with their case count
     private IEnumerable<(string Name, int Count)> AssigneeOptions
@@ -284,10 +294,13 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
                 .Select(g => (Name: g.Key, Count: g.Count()))
                 .ToList();
 
-            // Keep the current choice listed even if a reload left it with no cases
-            if (_assigneeFilter.Length > 0 && !options.Exists(o => string.Equals(o.Name, _assigneeFilter, StringComparison.OrdinalIgnoreCase)))
+            // Keep chosen names listed even if a reload left them with no cases
+            foreach (var chosen in _assigneeFilter)
             {
-                options.Add((_assigneeFilter, 0));
+                if (!options.Exists(o => string.Equals(o.Name, chosen, StringComparison.OrdinalIgnoreCase)))
+                {
+                    options.Add((chosen, 0));
+                }
             }
 
             return options
