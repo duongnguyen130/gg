@@ -10,11 +10,11 @@
     --radius: 12px;
 
     /* Space taken above the page content (app bar, breadcrumb, page header, padding). Tune if the charts sit too low or high. */
-    --top-offset: 210px;
+    --top-offset: 170px;
 
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: 0.75rem;
     /* Exactly one screen tall: filters on top, charts pinned to the bottom, the table takes whatever is left */
     height: calc(100dvh - var(--top-offset));
     min-height: 720px;
@@ -193,17 +193,19 @@
 .stat-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 1rem;
+    gap: 0.75rem;
 }
 
 .stat-card {
     --accent: var(--mud-palette-primary);
 
+    /* Compact: label on the left, number on the right, so the cards take one short row */
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.35rem;
-    padding: 1rem 1.25rem;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 1rem;
     border-radius: var(--radius);
     border: 1px solid var(--card-border);
     border-top: 3px solid var(--accent);
@@ -247,7 +249,7 @@
 }
 
 .stat-value {
-    font-size: 2rem;
+    font-size: 1.6rem;
     font-weight: 700;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -259,7 +261,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.75rem;
-    padding: 0.75rem 1rem;
+    padding: 0.45rem 0.85rem;
     border-radius: var(--radius);
     border: 1px solid var(--card-border);
     background: var(--card-bg);
@@ -621,7 +623,7 @@
     margin-top: auto;
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
+    gap: 0.4rem;
 }
 
 .insights-head {
