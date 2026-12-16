@@ -177,7 +177,7 @@
                             <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.IsClosed">Status</MudTableSortLabel></MudTh>
                         }
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => TimeOpen(c)">@TimeColumnLabel</MudTableSortLabel></MudTh>
-                        <MudTh Class="col-center">Activity</MudTh>
+                        <MudTh Class="col-center">Case Wall</MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd DataLabel="Created">
@@ -219,11 +219,11 @@
                                 @FormatTimeOpen(context)
                             </span>
                         </MudTd>
-                        <MudTd DataLabel="Activity" Class="col-center">
+                        <MudTd DataLabel="Case Wall" Class="col-center">
                             <button type="button" class="activity-btn @(context.IsClosed ? "activity-btn--closed" : null) @(_activityCase?.Id == context.Id ? "activity-btn--active" : null)"
-                                    title="Show closure and assignment history" @onclick="() => OpenActivity(context)" @onclick:stopPropagation>
-                                <MudIcon Icon="@Icons.Material.Outlined.History" Size="Size.Small" />
-                                <span>@(context.IsClosed ? "Closure" : "History")</span>
+                                    title="View the case wall and add a comment" @onclick="() => OpenActivity(context)" @onclick:stopPropagation>
+                                <MudIcon Icon="@Icons.Material.Outlined.Forum" Size="Size.Small" />
+                                <span>View / Comment</span>
                             </button>
                         </MudTd>
                     </RowTemplate>
