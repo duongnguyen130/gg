@@ -192,7 +192,8 @@
 /* Stat cards */
 .stat-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    /* Total, the five priorities, Unassigned */
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 0.75rem;
 }
 
@@ -237,8 +238,11 @@
     box-shadow: none;
 }
 
-.stat-card--critical { --accent: var(--prio-critical); }
-.stat-card--high { --accent: var(--prio-high); }
+.stat-card--prio--critical { --accent: var(--prio-critical); }
+.stat-card--prio--high { --accent: var(--prio-high); }
+.stat-card--prio--medium { --accent: var(--prio-medium); }
+.stat-card--prio--low { --accent: var(--prio-low); }
+.stat-card--prio--info { --accent: var(--prio-info); }
 
 .stat-label {
     font-size: 0.75rem;
@@ -682,6 +686,12 @@
 @media (max-width: 1200px) {
     .insights-grid {
         grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 1400px) {
+    .stat-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 }
 

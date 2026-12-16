@@ -59,14 +59,14 @@
                     <span class="stat-label">@CountLabel</span>
                     <span class="stat-value">@_cases.Count</span>
                 </button>
-                <button type="button" class="stat-card stat-card--critical @(_priorityFilter == "Critical" ? "stat-card--active" : null)" @onclick="@(() => SetPriorityFilter("Critical"))">
-                    <span class="stat-label">Critical</span>
-                    <span class="stat-value">@CountByPriority("Critical")</span>
-                </button>
-                <button type="button" class="stat-card stat-card--high @(_priorityFilter == "High" ? "stat-card--active" : null)" @onclick="@(() => SetPriorityFilter("High"))">
-                    <span class="stat-label">High</span>
-                    <span class="stat-value">@CountByPriority("High")</span>
-                </button>
+                @foreach (var priority in PriorityOrder)
+                {
+                    <button type="button" class="stat-card stat-card--@PriorityClass(priority) @(_priorityFilter == priority ? "stat-card--active" : null)"
+                            @onclick="() => SetPriorityFilter(priority)">
+                        <span class="stat-label">@priority</span>
+                        <span class="stat-value">@CountByPriority(priority)</span>
+                    </button>
+                }
                 <div class="stat-card stat-card--static">
                     <span class="stat-label">Unassigned</span>
                     <span class="stat-value">@UnassignedCount</span>
