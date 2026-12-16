@@ -5,6 +5,7 @@
     --prio-low: #22c55e;
     --prio-info: #64748b;
     --prio-unknown: var(--mud-palette-text-disabled);
+    --unassigned: #a855f7;
     --card-bg: var(--mud-palette-surface);
     --card-border: var(--mud-palette-lines-default);
     --radius: 12px;
@@ -228,8 +229,9 @@
     box-shadow: 0 0 0 1px var(--accent);
 }
 
+/* Unassigned gets its own purple so it never reads as the gray Informative priority */
 .stat-card--static {
-    --accent: var(--prio-info);
+    --accent: var(--unassigned);
     cursor: default;
 }
 
@@ -689,15 +691,30 @@
     }
 }
 
+/* All 7 cards stay on one line; on narrower screens the label sits above the number to save width */
 @media (max-width: 1400px) {
     .stat-grid {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.5rem;
     }
-}
 
-@media (max-width: 960px) {
-    .stat-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+    .stat-card {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.2rem;
+        padding: 0.45rem 0.7rem;
+    }
+
+    .stat-label {
+        font-size: 0.68rem;
+        letter-spacing: 0.03em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+    }
+
+    .stat-value {
+        font-size: 1.35rem;
     }
 }
 
