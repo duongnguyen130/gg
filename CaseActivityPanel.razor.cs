@@ -20,8 +20,7 @@ public partial class CaseActivityPanel : IDisposable
     [Parameter] public string? CaseUrl { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
 
-    // Cascaded by the app's auth setup; always current, unlike a one-off AuthenticationStateProvider call (BL0013)
-    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
     [Inject] private WebApp.Services.ActiveDirectoryService ActiveDirectoryService { get; set; } = default!;
 
     private const int MaxCommentLength = 4000;
@@ -199,13 +198,11 @@ public partial class CaseActivityPanel : IDisposable
         }
     }
 
-    private async Task<ClaimsPrincipal> GetUserAsync() =>
-        AuthenticationState is null ? new ClaimsPrincipal() : (await AuthenticationState).User;
-
     // Stable account ID, e.g. FTB\account. Falls back to "unknown".
     private async Task<string> GetCurrentUserClaimIdAsync()
     {
-        var user = await GetUserAsync();
+        var authState = await AuthenticationStateTask;
+        var user = authState.User;
         var claimId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value
             ?? user.FindFirst("sub")?.Value
             ?? user.FindFirst("oid")?.Value
@@ -223,7 +220,8 @@ public partial class CaseActivityPanel : IDisposable
             return ToFirstLast(activeDirectoryName.Trim());
         }
 
-        var user = await GetUserAsync();
+        var authState = await AuthenticationStateTask;
+        var user = authState.User;
         var displayName = user.FindFirst(ClaimTypes.Name)?.Value
             ?? user.FindFirst("name")?.Value
             ?? user.Identity?.Name;
@@ -246,7 +244,8 @@ public partial class CaseActivityPanel : IDisposable
         return ActiveDirectoryService.GetNameFromUserId(claimId);
     }
 
-
+    // Names can come back as "Duong, Nguyen@FTB", "Nguyen@FTB Duong" or "Duong, Nguyen".
+    // The "@FTB" tag is dropped and "Last, First" is flipped, so all of them read "Nguyen Duong".
     internal static string ToFirstLast(string name)
     {
         var cleaned = DomainTag().Replace(name, string.Empty);

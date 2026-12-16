@@ -650,6 +650,16 @@
     margin: 0;
 }
 
+/* Assignee dropdown in the filter bar (Closed and All tabs) */
+.assignee-filter {
+    width: 230px;
+    flex: 0 0 auto;
+}
+
+.assignee-filter ::deep .mud-input-control {
+    margin: 0;
+}
+
 /* Compact chart period dropdown, right next to the "Charts" label */
 .chart-period {
     width: 170px;

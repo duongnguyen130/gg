@@ -126,6 +126,22 @@
                               Placeholder="@SearchPlaceholder"
                               Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                               Variant="Variant.Outlined" Margin="Margin.Dense" Class="search-box" />
+                @if (UsesAssigneeFilter)
+                {
+                    @* Sized by this wrapper: MudSelect's own Class lands on an inner element *@
+                    <div class="assignee-filter">
+                        <MudSelect T="string" Value="_assigneeFilter" ValueChanged="SetAssigneeFilter"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+                                   AdornmentIcon="@Icons.Material.Outlined.Person" Adornment="Adornment.Start"
+                                   MaxHeight="360">
+                            <MudSelectItem T="string" Value="@AllAssignees">All assignees</MudSelectItem>
+                            @foreach (var option in AssigneeOptions)
+                            {
+                                <MudSelectItem T="string" Value="@option.Name">@option.Name (@option.Count)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </div>
+                }
                 <div class="priority-filters">
                     @foreach (var priority in PriorityOptions)
                     {

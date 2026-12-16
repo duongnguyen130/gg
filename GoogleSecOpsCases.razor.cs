@@ -120,6 +120,8 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private string? _priorityFilter;
     private HourWindow? _hourFilter;
     private bool _unassignedOnly;
+    private const string AllAssignees = "";
+    private string _assigneeFilter = AllAssignees;
     private SecOpsCase? _activityCase;
     private string? _tagFilter;
     private bool _truncated;
@@ -197,6 +199,11 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
                 query = query.Where(c => IsUnassigned(c.Assignee));
             }
 
+            if (UsesAssigneeFilter && _assigneeFilter.Length > 0)
+            {
+                query = query.Where(c => string.Equals(c.Assignee, _assigneeFilter, StringComparison.OrdinalIgnoreCase));
+            }
+
             if (_hourFilter is { } window)
             {
                 query = query.Where(c => window.Contains(c.CreatedAt));
@@ -262,6 +269,33 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private void CloseActivity() => _activityCase = null;
 
     // Unassigned combines with a priority filter, e.g. High + Unassigned
+    // Assignee dropdown is on the Closed and All tabs
+    private bool UsesAssigneeFilter => _view is CaseView.Closed or CaseView.All;
+
+    private void SetAssigneeFilter(string? assignee) => _assigneeFilter = assignee ?? AllAssignees;
+
+    // Everyone with a case in the loaded range, Unassigned first, then A-Z, each with their case count
+    private IEnumerable<(string Name, int Count)> AssigneeOptions
+    {
+        get
+        {
+            var options = _cases
+                .GroupBy(c => c.Assignee, StringComparer.OrdinalIgnoreCase)
+                .Select(g => (Name: g.Key, Count: g.Count()))
+                .ToList();
+
+            // Keep the current choice listed even if a reload left it with no cases
+            if (_assigneeFilter.Length > 0 && !options.Exists(o => string.Equals(o.Name, _assigneeFilter, StringComparison.OrdinalIgnoreCase)))
+            {
+                options.Add((_assigneeFilter, 0));
+            }
+
+            return options
+                .OrderBy(o => IsUnassigned(o.Name) ? 0 : 1)
+                .ThenBy(o => o.Name, StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
     private void ToggleUnassignedFilter() => _unassignedOnly = !_unassignedOnly;
 
     // The first stat card clears both card filters
