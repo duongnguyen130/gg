@@ -55,7 +55,7 @@
             }
 
             <div class="stat-grid">
-                <button type="button" class="stat-card @(_priorityFilter is null ? "stat-card--active" : null)" @onclick="() => SetPriorityFilter(null)">
+                <button type="button" class="stat-card @(_priorityFilter is null && !_unassignedOnly ? "stat-card--active" : null)" @onclick="ClearCardFilters">
                     <span class="stat-label">@CountLabel</span>
                     <span class="stat-value">@_cases.Count</span>
                 </button>
@@ -67,10 +67,11 @@
                         <span class="stat-value">@CountByPriority(priority)</span>
                     </button>
                 }
-                <div class="stat-card stat-card--static">
+                <button type="button" class="stat-card stat-card--unassigned @(_unassignedOnly ? "stat-card--active" : null)"
+                        @onclick="ToggleUnassignedFilter">
                     <span class="stat-label">Unassigned</span>
                     <span class="stat-value">@UnassignedCount</span>
-                </div>
+                </button>
             </div>
 
             @if (UsesTimeRange)
@@ -229,13 +230,16 @@
             <div class="insights-section">
                 <div class="insights-head">
                     <span class="insights-title">Charts</span>
-                    <MudSelect T="ChartPeriod" Value="_chartPeriod" ValueChanged="OnChartPeriodChangedAsync"
-                               Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="chart-period-select">
-                        @foreach (var period in ChartPeriods)
-                        {
-                            <MudSelectItem T="ChartPeriod" Value="@period">@HourlyCasesChart.PeriodLabel(period)</MudSelectItem>
-                        }
-                    </MudSelect>
+                    @* Sized by this wrapper: MudSelect's Class lands on an inner element, which let it stretch across the page *@
+                    <div class="chart-period">
+                        <MudSelect T="ChartPeriod" Value="_chartPeriod" ValueChanged="OnChartPeriodChangedAsync"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+                            @foreach (var period in ChartPeriods)
+                            {
+                                <MudSelectItem T="ChartPeriod" Value="@period">@HourlyCasesChart.PeriodLabel(period)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </div>
                     @if (_chartTruncated)
                     {
                         <span class="insights-note">Showing the newest cases only; counts may be low for this period</span>

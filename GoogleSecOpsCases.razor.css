@@ -11,7 +11,7 @@
     --radius: 12px;
 
     /* Space taken above the page content (app bar, breadcrumb, page header, padding). Tune if the charts sit too low or high. */
-    --top-offset: 170px;
+    --top-offset: 100px;
 
     display: flex;
     flex-direction: column;
@@ -230,14 +230,8 @@
 }
 
 /* Unassigned gets its own purple so it never reads as the gray Informative priority */
-.stat-card--static {
+.stat-card--unassigned {
     --accent: var(--unassigned);
-    cursor: default;
-}
-
-.stat-card--static:hover {
-    transform: none;
-    box-shadow: none;
 }
 
 .stat-card--prio--critical { --accent: var(--prio-critical); }
@@ -385,7 +379,7 @@
 /* The table fills the space between the filters and the charts and scrolls inside itself */
 .cases-table {
     flex: 1 1 0;
-    min-height: 220px;
+    min-height: 320px;
     display: flex;
     flex-direction: column;
     border-radius: var(--radius);
@@ -657,8 +651,12 @@
 }
 
 /* Compact chart period dropdown, right next to the "Charts" label */
-::deep .chart-period-select {
-    flex: 0 0 150px;
+.chart-period {
+    width: 170px;
+    flex: 0 0 auto;
+}
+
+.chart-period ::deep .mud-input-control {
     margin: 0;
 }
 

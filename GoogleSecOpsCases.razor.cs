@@ -119,6 +119,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private string? _search;
     private string? _priorityFilter;
     private HourWindow? _hourFilter;
+    private bool _unassignedOnly;
     private string? _tagFilter;
     private bool _truncated;
 
@@ -190,6 +191,11 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
                 query = query.Where(c => c.Priority == _priorityFilter);
             }
 
+            if (_unassignedOnly)
+            {
+                query = query.Where(c => IsUnassigned(c.Assignee));
+            }
+
             if (_hourFilter is { } window)
             {
                 query = query.Where(c => window.Contains(c.CreatedAt));
@@ -249,6 +255,16 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private void SetPriorityFilter(string? priority) => _priorityFilter = priority;
 
     private void ClearHourFilter() => _hourFilter = null;
+
+    // Unassigned combines with a priority filter, e.g. High + Unassigned
+    private void ToggleUnassignedFilter() => _unassignedOnly = !_unassignedOnly;
+
+    // The first stat card clears both card filters
+    private void ClearCardFilters()
+    {
+        _priorityFilter = null;
+        _unassignedOnly = false;
+    }
 
     private void ClearTagFilter() => _tagFilter = null;
 
