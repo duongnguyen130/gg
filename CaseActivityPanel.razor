@@ -1,0 +1,55 @@
+@if (Case is not null)
+{
+    <div class="activity-backdrop" @onclick="OnClose"></div>
+    <aside class="activity-panel" role="dialog" aria-label="@($"Activity for case {Case.Id}")">
+        <header class="activity-head">
+            <div class="activity-title">
+                <a class="activity-case" href="@CaseUrl" target="_blank" rel="noopener noreferrer">#@Case.Id</a>
+                <span class="activity-name">@Case.Title</span>
+            </div>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="OnClose" aria-label="Close" />
+        </header>
+
+        <div class="activity-filters">
+            <button type="button" class="activity-chip @(!_showAll ? "activity-chip--active" : null)" @onclick="() => _showAll = false">
+                Closure &amp; assignment
+            </button>
+            <button type="button" class="activity-chip @(_showAll ? "activity-chip--active" : null)" @onclick="() => _showAll = true">
+                All activity
+            </button>
+            <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" Disabled="_loading" OnClick="ReloadAsync" Class="activity-refresh" />
+        </div>
+
+        <div class="activity-body">
+            @if (_loading && _activities.Count == 0)
+            {
+                <div class="activity-message">Loading case wall…</div>
+            }
+            else if (_error is not null)
+            {
+                <div class="activity-message activity-message--error">Couldn't load the case wall: @_error</div>
+            }
+            else if (!Visible.Any())
+            {
+                <div class="activity-message">@(_showAll ? "No activity on this case yet." : "No closure or assignment activity yet.")</div>
+            }
+            else
+            {
+                @foreach (var activity in Visible)
+                {
+                    <article class="activity-item activity-item--@KindClass(activity.Kind)">
+                        <div class="activity-meta">
+                            <span class="activity-kind">@KindLabel(activity.Kind)</span>
+                            <span class="activity-time" title="@FormatExact(activity.CreatedAt)">@FormatTime(activity.CreatedAt)</span>
+                            @if (!string.IsNullOrWhiteSpace(activity.CreatorName))
+                            {
+                                <span class="activity-by">· @activity.CreatorName</span>
+                            }
+                        </div>
+                        <div class="activity-text">@activity.Description</div>
+                    </article>
+                }
+            }
+        </div>
+    </aside>
+}

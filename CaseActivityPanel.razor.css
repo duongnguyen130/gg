@@ -1,0 +1,145 @@
+.activity-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1300;
+    background: rgba(0, 0, 0, 0.35);
+}
+
+/* Slides in from the right, over the page */
+.activity-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1301;
+    width: min(520px, 100vw);
+    display: flex;
+    flex-direction: column;
+    background: var(--mud-palette-surface);
+    border-left: 1px solid var(--mud-palette-lines-default);
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.35);
+    color: var(--mud-palette-text-primary);
+    animation: slide-in 0.18s ease-out;
+}
+
+@keyframes slide-in {
+    from { transform: translateX(24px); opacity: 0; }
+    to { transform: none; opacity: 1; }
+}
+
+.activity-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 1rem 1rem 0.6rem 1.25rem;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.activity-title {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+}
+
+.activity-case {
+    font-size: 0.8rem;
+    color: var(--mud-palette-info);
+    text-decoration: none;
+}
+
+.activity-case:hover {
+    text-decoration: underline;
+}
+
+.activity-name {
+    font-size: 1rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.activity-filters {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.6rem 1.25rem;
+}
+
+.activity-chip {
+    padding: 0.3rem 0.8rem;
+    border-radius: 999px;
+    border: 1px solid var(--mud-palette-lines-default);
+    background: transparent;
+    color: var(--mud-palette-text-secondary);
+    font: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+}
+
+.activity-chip--active {
+    border-color: var(--mud-palette-primary);
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+}
+
+::deep .activity-refresh {
+    margin-left: auto;
+}
+
+.activity-body {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.4rem 1.25rem 1.25rem;
+}
+
+.activity-message {
+    padding: 2rem 0;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.activity-message--error {
+    color: var(--mud-palette-error);
+}
+
+.activity-item {
+    --kind: var(--mud-palette-text-secondary);
+    padding: 0.65rem 0.8rem;
+    border-radius: 8px;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-left: 3px solid var(--kind);
+    background: color-mix(in srgb, var(--kind) 6%, transparent);
+}
+
+.activity-item--closed { --kind: var(--mud-palette-success); }
+.activity-item--assigned { --kind: var(--mud-palette-info); }
+
+.activity-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.4rem;
+    margin-bottom: 0.35rem;
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.activity-kind {
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--kind);
+}
+
+/* Close notes come with line breaks, so keep them */
+.activity-text {
+    font-size: 0.85rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

@@ -163,7 +163,8 @@
 
             <div class="cases-table">
                 <MudTable T="SecOpsCase" Items="FilteredCases" FixedHeader="true" Loading="_loading && !_hasLoaded" Dense="true" Hover="true"
-                          Elevation="0" RowClassFunc="RowClass" LoadingProgressColor="Color.Primary">
+                          Elevation="0" RowClassFunc="RowClass" LoadingProgressColor="Color.Primary"
+                          OnRowClick="@((TableRowClickEventArgs<SecOpsCase> e) => OpenActivity(e.Item!))">
                     <HeaderContent>
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.CreatedAt" InitialDirection="SortDirection.Descending">Created</MudTableSortLabel></MudTh>
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => PriorityRank(c.Priority)">Priority</MudTableSortLabel></MudTh>
@@ -176,6 +177,7 @@
                             <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => c.IsClosed">Status</MudTableSortLabel></MudTh>
                         }
                         <MudTh><MudTableSortLabel T="SecOpsCase" SortBy="c => TimeOpen(c)">@TimeColumnLabel</MudTableSortLabel></MudTh>
+                        <MudTh Class="col-center">Activity</MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd DataLabel="Created">
@@ -187,10 +189,10 @@
                             </span>
                         </MudTd>
                         <MudTd DataLabel="Case ID">
-                            <a class="case-link" href="@CaseUrl(context.Id)" target="_blank" rel="noopener noreferrer">@context.Id</a>
+                            <a class="case-link" href="@CaseUrl(context.Id)" target="_blank" rel="noopener noreferrer" @onclick:stopPropagation>@context.Id</a>
                         </MudTd>
                         <MudTd DataLabel="Case Name">
-                            <a class="case-link" href="@CaseUrl(context.Id)" target="_blank" rel="noopener noreferrer">@context.Title</a>
+                            <a class="case-link" href="@CaseUrl(context.Id)" target="_blank" rel="noopener noreferrer" @onclick:stopPropagation>@context.Title</a>
                             @if (_newIds.Contains(context.Id))
                             {
                                 <span class="new-badge">NEW</span>
@@ -216,6 +218,13 @@
                                 <MudIcon Icon="@Icons.Material.Outlined.Timer" Size="Size.Small" />
                                 @FormatTimeOpen(context)
                             </span>
+                        </MudTd>
+                        <MudTd DataLabel="Activity" Class="col-center">
+                            <button type="button" class="activity-btn @(context.IsClosed ? "activity-btn--closed" : null) @(_activityCase?.Id == context.Id ? "activity-btn--active" : null)"
+                                    title="Show closure and assignment history" @onclick="() => OpenActivity(context)" @onclick:stopPropagation>
+                                <MudIcon Icon="@Icons.Material.Outlined.History" Size="Size.Small" />
+                                <span>@(context.IsClosed ? "Closure" : "History")</span>
+                            </button>
                         </MudTd>
                     </RowTemplate>
                     <NoRecordsContent>
@@ -257,4 +266,6 @@
             </div>
         </div>
     </MudContainer>
+
+    <CaseActivityPanel Case="_activityCase" CaseUrl="@(_activityCase is null ? null : CaseUrl(_activityCase.Id))" OnClose="CloseActivity" />
 </WebApp.Components.Shared.Telemetry.TelemetryErrorBoundary>

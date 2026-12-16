@@ -15,8 +15,12 @@ public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? Created
     public IReadOnlyList<string> Tags { get; init; } = [];
 }
 
+/// <summary>One entry on a case wall. Kind 8 = assignment, 9 = case closed (as returned by GetWallActivitiesV2).</summary>
+public sealed record CaseActivity(long Id, int Kind, string Description, DateTimeOffset? CreatedAt, string? CreatorName, string? AlertIdentifier);
+
 public interface IGoogleSecOpsClient
 {
+    Task<IReadOnlyList<CaseActivity>> GetCaseActivitiesAsync(string caseId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, DateTimeOffset createdAfter, int maxResults, CancellationToken cancellationToken = default, DateTimeOffset? createdBefore = null);
     Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default);
     Task<T> PostAsync<T>(string path, object body, CancellationToken cancellationToken = default);
@@ -73,6 +77,41 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
         return results.Values
             .OrderByDescending(c => c.CreatedAt)
             .Take(maxResults)
+            .ToArray();
+    }
+
+    public const string WallActivitiesPath = "api/external/v1/dynamic-cases/GetWallActivitiesV2/";
+
+    // Newest first
+    public async Task<IReadOnlyList<CaseActivity>> GetCaseActivitiesAsync(string caseId, CancellationToken cancellationToken = default)
+    {
+        using var document = await GetAsync<JsonDocument>(WallActivitiesPath + Uri.EscapeDataString(caseId), cancellationToken).ConfigureAwait(false);
+        return ParseActivities(document.RootElement);
+    }
+
+    internal static IReadOnlyList<CaseActivity> ParseActivities(JsonElement root)
+    {
+        var array = root.ValueKind == JsonValueKind.Array
+            ? root
+            : root.ValueKind == JsonValueKind.Object
+                ? root.EnumerateObject().Select(p => p.Value).FirstOrDefault(v => v.ValueKind == JsonValueKind.Array)
+                : default;
+
+        if (array.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return array.EnumerateArray()
+            .Where(item => item.ValueKind == JsonValueKind.Object)
+            .Select(item => new CaseActivity(
+                Id: long.TryParse(ReadString(item, "id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : 0,
+                Kind: ReadInt(item, "activityKind") ?? 0,
+                Description: ReadString(item, "description", "comment") ?? string.Empty,
+                CreatedAt: ReadTimestamp(item, "creationTimeUnixTimeInMs", "createTime"),
+                CreatorName: ReadString(item, "creatorFullName", "creatorUserName", "creator"),
+                AlertIdentifier: ReadString(item, "alertIdentifier")))
+            .OrderByDescending(a => a.CreatedAt)
             .ToArray();
     }
 

@@ -721,3 +721,39 @@
         flex-wrap: wrap;
     }
 }
+
+/* Whole row opens the activity panel; the case links still open SecOps */
+.cases-table ::deep tr.case-row {
+    cursor: pointer;
+}
+
+.cases-table ::deep .activity-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--card-border);
+    background: transparent;
+    color: var(--mud-palette-text-secondary);
+    font: inherit;
+    font-size: 0.75rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.cases-table ::deep .activity-btn .mud-icon-root {
+    font-size: 1rem;
+}
+
+.cases-table ::deep .activity-btn:hover,
+.cases-table ::deep .activity-btn--active {
+    border-color: var(--mud-palette-primary);
+    color: var(--mud-palette-text-primary);
+}
+
+/* Closed cases get a stronger button, since the close note is what people look for there */
+.cases-table ::deep .activity-btn--closed {
+    border-color: color-mix(in srgb, var(--mud-palette-success) 60%, transparent);
+    color: var(--mud-palette-text-primary);
+}

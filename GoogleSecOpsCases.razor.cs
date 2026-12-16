@@ -120,6 +120,7 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private string? _priorityFilter;
     private HourWindow? _hourFilter;
     private bool _unassignedOnly;
+    private SecOpsCase? _activityCase;
     private string? _tagFilter;
     private bool _truncated;
 
@@ -255,6 +256,10 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private void SetPriorityFilter(string? priority) => _priorityFilter = priority;
 
     private void ClearHourFilter() => _hourFilter = null;
+
+    private void OpenActivity(SecOpsCase item) => _activityCase = item;
+
+    private void CloseActivity() => _activityCase = null;
 
     // Unassigned combines with a priority filter, e.g. High + Unassigned
     private void ToggleUnassignedFilter() => _unassignedOnly = !_unassignedOnly;
