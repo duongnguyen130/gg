@@ -275,14 +275,18 @@ public partial class GoogleSecOpsCases : IAsyncDisposable
     private void SetAssigneeFilter(IEnumerable<string?>? assignees) =>
         _assigneeFilter = new HashSet<string>((assignees ?? []).OfType<string>(), StringComparer.OrdinalIgnoreCase);
 
-    // One name is shown as is; more than one as "3 assignees"
-    private string AssigneeFilterText(List<string?> selected) =>
-        selected.Count switch
+    // One name is shown as is; more than one as "3 assignees".
+    // Takes IEnumerable so it fits both MudBlazor signatures (List<string?> in older versions, IReadOnlyList<string> in newer)
+    private static string AssigneeFilterText(IEnumerable<string?> selected)
+    {
+        var names = selected.OfType<string>().ToList();
+        return names.Count switch
         {
             0 => string.Empty,
-            1 => selected[0] ?? string.Empty,
-            _ => string.Create(CultureInfo.InvariantCulture, $"{selected.Count} assignees")
+            1 => names[0],
+            _ => string.Create(CultureInfo.InvariantCulture, $"{names.Count} assignees")
         };
+    }
 
     // Everyone with a case in the loaded range, Unassigned first, then A-Z, each with their case count
     private IEnumerable<(string Name, int Count)> AssigneeOptions
