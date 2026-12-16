@@ -240,11 +240,20 @@ public partial class CaseActivityPanel : IDisposable
         return ActiveDirectoryService.GetNameFromUserId(claimId);
     }
 
-    // "Duong, Nguyen" -> "Nguyen Duong"; anything else is left as is
+    // AD gives "Duong, Nguyen@FTB" -> "Nguyen Duong". The "@FTB" domain tag is dropped.
     private static string ToFirstLast(string name)
     {
-        var parts = name.Split(',', 2, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length == 2 ? $"{parts[1]} {parts[0]}" : name;
+        var parts = name.Split(',', 2, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(StripDomain)
+            .Where(p => p.Length > 0)
+            .ToArray();
+        return parts.Length == 2 ? $"{parts[1]} {parts[0]}" : StripDomain(name);
+    }
+
+    private static string StripDomain(string part)
+    {
+        var at = part.IndexOf('@', StringComparison.Ordinal);
+        return (at >= 0 ? part[..at] : part).Trim();
     }
 
     private static string KindLabel(int kind) => kind switch
