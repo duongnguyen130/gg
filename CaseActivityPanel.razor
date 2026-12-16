@@ -21,6 +21,10 @@
         </div>
 
         <div class="activity-body">
+            @if (_showAll && _commentsError is not null)
+            {
+                <div class="activity-note">Comments couldn't load: @_commentsError</div>
+            }
             @if (_loading && _activities.Count == 0)
             {
                 <div class="activity-message">Loading case wall…</div>

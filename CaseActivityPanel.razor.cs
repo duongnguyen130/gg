@@ -11,6 +11,7 @@ public partial class CaseActivityPanel : IDisposable
 {
     private const int AssignedKind = 8;
     private const int ClosedKind = 9;
+    private const int CommentKind = GoogleSecOpsClient.CommentKind;
 
     [Inject] private IGoogleSecOpsClient SecOpsClient { get; set; } = default!;
 
@@ -32,6 +33,7 @@ public partial class CaseActivityPanel : IDisposable
     private bool _loading;
     private bool _showAll;
     private string? _error;
+    private string? _commentsError;
     private CancellationTokenSource? _cts;
 
     // Entries with no description (e.g. bare playbook steps) carry nothing to read, so they're hidden
@@ -79,12 +81,16 @@ public partial class CaseActivityPanel : IDisposable
 
         _loading = true;
         _error = null;
+        _commentsError = null;
         try
         {
-            var activities = await SecOpsClient.GetCaseActivitiesAsync(caseId, token);
+            var wallTask = SecOpsClient.GetCaseActivitiesAsync(caseId, token);
+            var commentsTask = LoadCommentsAsync(caseId, token);
+            var activities = await wallTask;
+            var comments = await commentsTask;
             if (caseId == _loadedCaseId)
             {
-                _activities = activities;
+                _activities = Merge(activities, comments);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -106,6 +112,37 @@ public partial class CaseActivityPanel : IDisposable
                 _loading = false;
             }
         }
+    }
+
+    // A comments failure shouldn't hide the rest of the wall, so it's reported separately
+    private async Task<IReadOnlyList<CaseActivity>> LoadCommentsAsync(string caseId, CancellationToken token)
+    {
+        try
+        {
+            return await SecOpsClient.GetCaseCommentsAsync(caseId, token);
+        }
+        catch (HttpRequestException ex)
+        {
+            _commentsError = ex.Message;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _commentsError = ex.Message;
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            _commentsError = ex.Message;
+        }
+        return [];
+    }
+
+    // If the wall also carries a comment, keep one copy (same text within a minute)
+    private static CaseActivity[] Merge(IReadOnlyList<CaseActivity> wall, IReadOnlyList<CaseActivity> comments)
+    {
+        var extra = comments.Where(c => !wall.Any(w =>
+            string.Equals(w.Description.Trim(), c.Description.Trim(), StringComparison.Ordinal) &&
+            (w.CreatedAt is null || c.CreatedAt is null || (w.CreatedAt.Value - c.CreatedAt.Value).Duration() < TimeSpan.FromMinutes(1))));
+        return wall.Concat(extra).OrderByDescending(a => a.CreatedAt).ToArray();
     }
 
     private async Task OnCommentKeyDown(KeyboardEventArgs e)
@@ -163,6 +200,7 @@ public partial class CaseActivityPanel : IDisposable
     {
         ClosedKind => "Case closed",
         AssignedKind => "Assigned",
+        CommentKind => "Comment",
         _ => "Activity"
     };
 
@@ -170,6 +208,7 @@ public partial class CaseActivityPanel : IDisposable
     {
         ClosedKind => "closed",
         AssignedKind => "assigned",
+        CommentKind => "comment",
         _ => "other"
     };
 

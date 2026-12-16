@@ -15,12 +15,13 @@ public sealed record SecOpsCase(string Id, string Title, DateTimeOffset? Created
     public IReadOnlyList<string> Tags { get; init; } = [];
 }
 
-/// <summary>One entry on a case wall. Kind 8 = assignment, 9 = case closed (as returned by GetWallActivitiesV2).</summary>
+/// <summary>One entry on a case wall. Kind 8 = assignment, 9 = case closed (as returned by GetWallActivitiesV2), -1 = comment.</summary>
 public sealed record CaseActivity(long Id, int Kind, string Description, DateTimeOffset? CreatedAt, string? CreatorName, string? AlertIdentifier);
 
 public interface IGoogleSecOpsClient
 {
     Task<IReadOnlyList<CaseActivity>> GetCaseActivitiesAsync(string caseId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<CaseActivity>> GetCaseCommentsAsync(string caseId, CancellationToken cancellationToken = default);
     Task AddCaseCommentAsync(string caseId, string comment, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SecOpsCase>> GetCasesAsync(bool closed, DateTimeOffset createdAfter, int maxResults, CancellationToken cancellationToken = default, DateTimeOffset? createdBefore = null);
     Task<T> GetAsync<T>(string path, CancellationToken cancellationToken = default);
@@ -90,6 +91,43 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
         return ParseActivities(document.RootElement);
     }
 
+    /// <summary>Kind used for comments; they come from cases/comments rather than the wall's activity kinds.</summary>
+    public const int CommentKind = -1;
+
+    // Comments aren't part of GetWallActivitiesV2, so they're read from their own endpoint (newest first)
+    public async Task<IReadOnlyList<CaseActivity>> GetCaseCommentsAsync(string caseId, CancellationToken cancellationToken = default)
+    {
+        using var document = await GetAsync<JsonDocument>($"{CaseCommentsPath}?caseId={Uri.EscapeDataString(caseId)}", cancellationToken).ConfigureAwait(false);
+        var array = FirstArray(document.RootElement);
+        if (array.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return array.EnumerateArray()
+            .Where(item => item.ValueKind == JsonValueKind.Object)
+            .Select(item => new CaseActivity(
+                Id: long.TryParse(ReadString(item, "id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : 0,
+                Kind: CommentKind,
+                Description: ReadText(item, "comment", "content", "text", "description") ?? string.Empty,
+                CreatedAt: ReadTimestamp(item, "creationTimeUnixTimeInMs", "createTime", "creationTime"),
+                CreatorName: ReadText(item, "creatorFullName", "creatorUserName", "creator", "author"),
+                AlertIdentifier: ReadText(item, "alertIdentifier")))
+            .OrderByDescending(a => a.CreatedAt)
+            .ToArray();
+    }
+
+    private static JsonElement FirstArray(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Array
+            ? root
+            : root.ValueKind == JsonValueKind.Object
+                ? root.EnumerateObject().Select(p => p.Value).FirstOrDefault(v => v.ValueKind == JsonValueKind.Array)
+                : default;
+
+    // Like ReadString, but an empty string falls through to the next name
+    private static string? ReadText(JsonElement item, params string[] names) =>
+        names.Select(name => ReadString(item, name)).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+
     internal static IReadOnlyList<CaseActivity> ParseActivities(JsonElement root)
     {
         var array = root.ValueKind == JsonValueKind.Array
@@ -108,7 +146,7 @@ public sealed class GoogleSecOpsClient : IGoogleSecOpsClient
             .Select(item => new CaseActivity(
                 Id: long.TryParse(ReadString(item, "id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : 0,
                 Kind: ReadInt(item, "activityKind") ?? 0,
-                Description: ReadString(item, "description", "comment") ?? string.Empty,
+                Description: ReadText(item, "description", "comment") ?? string.Empty,
                 CreatedAt: ReadTimestamp(item, "creationTimeUnixTimeInMs", "createTime"),
                 CreatorName: ReadString(item, "creatorFullName", "creatorUserName", "creator"),
                 AlertIdentifier: ReadString(item, "alertIdentifier")))

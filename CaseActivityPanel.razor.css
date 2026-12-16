@@ -118,6 +118,13 @@
 
 .activity-item--closed { --kind: var(--mud-palette-success); }
 .activity-item--assigned { --kind: var(--mud-palette-info); }
+.activity-item--comment { --kind: var(--mud-palette-warning); }
+
+.activity-note {
+    font-size: 0.75rem;
+    color: var(--mud-palette-error);
+    overflow-wrap: anywhere;
+}
 
 .activity-meta {
     display: flex;
